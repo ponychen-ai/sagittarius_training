@@ -1,0 +1,1984 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This URDF was automatically created by SolidWorks to URDF Exporter! Originally created by Stephen Brawner (brawner@gmail.com) 
+     Commit Version: 1.6.0-4-g7f85cfe  Build Version: 1.6.7995.38578
+     For more information, please see http://wiki.ros.org/sw_urdf_exporter -->
+<robot
+  name="Sagittarius3">
+  <link
+    name="base_link">
+    <inertial>
+      <origin
+        xyz="0.0077141 -0.00091416 -0.0027824"
+        rpy="0 0 0" />
+      <mass
+        value="16.742" />
+      <inertia
+        ixx="0.1893"
+        ixy="0"
+        ixz="0"
+        iyy="0.4436"
+        iyz="0"
+        izz="0.6017" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/base_link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.66667 0.69804 0.76863 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/base_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link
+    name="IMU_Link">
+    <inertial>
+      <origin
+        xyz="0.016532 2.2204E-16 0.0047661"
+        rpy="0 0 0" />
+      <mass
+        value="0.029992" />
+      <inertia
+        ixx="3.8109E-06"
+        ixy="1.4195E-20"
+        ixz="2.3151E-07"
+        iyy="1.544E-05"
+        iyz="-2.4528E-21"
+        izz="1.877E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/IMU_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.69804 0.69804 0.69804 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/IMU_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="IMU_joint"
+    type="fixed">
+    <origin
+      xyz="0.002025 0.0123 -0.043"
+      rpy="3.1416 0 1.5708" />
+    <parent
+      link="base_link" />
+    <child
+      link="IMU_Link" />
+    <axis
+      xyz="0 0 0" />
+  </joint>
+  <link
+    name="basket_Link">
+    <inertial>
+      <origin
+        xyz="-0.00010811 0 0.015462"
+        rpy="0 0 0" />
+      <mass
+        value="0.5" />
+      <inertia
+        ixx="0.0058667"
+        ixy="1.1651E-17"
+        ixz="5.3648E-07"
+        iyy="0.0094561"
+        iyz="1.2783E-18"
+        izz="0.014718" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/basket_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.54118 0.43529 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/basket_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="basket_joint"
+    type="fixed">
+    <origin
+      xyz="-0.15458 0 0.06"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="basket_Link" />
+    <axis
+      xyz="0 0 0" />
+  </joint>
+  <link
+    name="Low_camera_Link">
+    <inertial>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <mass
+        value="0.075" />
+      <inertia
+        ixx="5.24E-05"
+        ixy="0"
+        ixz="0"
+        iyy="7.5E-06"
+        iyz="0"
+        izz="5.24E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/Low_camera_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0 1 0 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/Low_camera_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="Low_camera_joint"
+    type="fixed">
+    <origin
+      xyz="0.35045 0 0.064766"
+      rpy="0 0.7854 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="Low_camera_Link" />
+    <axis
+      xyz="0 0 0" />
+  </joint>
+  <link
+    name="FR_HAA_Link">
+    <inertial>
+      <origin
+        xyz="0.066124 -0.00065074 -0.063312"
+        rpy="0 0 0" />
+      <mass
+        value="2.0123" />
+      <inertia
+        ixx="0.003079"
+        ixy="0"
+        ixz="-6.92E-05"
+        iyy="0.003724"
+        iyz="0"
+        izz="0.00329" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/FR_HAA_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.75294 0.75294 0.75294 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/FR_HAA_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FR_HAA_joint"
+    type="revolute">
+    <origin
+      xyz="0.19675 -0.13 0"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="FR_HAA_Link" />
+    <axis
+      xyz="1 0 0" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="120"
+      velocity="16.55" />
+  </joint>
+  <link
+    name="FR_HFE_Link">
+    <inertial>
+      <origin
+        xyz="-0.052722 0.03965 -0.09505"
+        rpy="0 0 0" />
+      <mass
+        value="0.61808" />
+      <inertia
+        ixx="0.003892"
+        ixy="0"
+        ixz="-0.001333"
+        iyy="0.003817"
+        iyz="0"
+        izz="0.002519" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/FR_HFE_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 0.4" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/FR_HFE_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FR_HFE_joint"
+    type="revolute">
+    <origin
+      xyz="0.067 -0.0415 -0.071"
+      rpy="0 0 0" />
+    <parent
+      link="FR_HAA_Link" />
+    <child
+      link="FR_HFE_Link" />
+    <axis
+      xyz="0 1 0" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="120"
+      velocity="16.55" />
+  </joint>
+  <link
+    name="FR_KFE_Link">
+    <inertial>
+      <origin
+        xyz="0.030295 0.040477 -0.052517"
+        rpy="0 0 0" />
+      <mass
+        value="2.4859" />
+      <inertia
+        ixx="0.02009"
+        ixy="0"
+        ixz="0.009856"
+        iyy="0.02535"
+        iyz="0"
+        izz="0.008719" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/FR_KFE_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 0.4" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/FR_KFE_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FR_KFE_joint"
+    type="revolute">
+    <origin
+      xyz="-0.11 0 -0.19053"
+      rpy="0 0 0" />
+    <parent
+      link="FR_HFE_Link" />
+    <child
+      link="FR_KFE_Link" />
+    <axis
+      xyz="0 1 0" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="120"
+      velocity="16.55" />
+  </joint>
+  <link
+    name="FR_foot_Link">
+    <inertial>
+      <origin
+        xyz="0.0030487 6.238E-09 -0.0050326"
+        rpy="0 0 0" />
+      <mass
+        value="0.20392" />
+      <inertia
+        ixx="0.0001531"
+        ixy="5.0065E-11"
+        ixz="-1.215E-05"
+        iyy="0.00015322"
+        iyz="5.0038E-11"
+        izz="0.00016744" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/FR_foot_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/FR_foot_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FR_foot_joint"
+    type="fixed">
+    <origin
+      xyz="0.165 0.0415 -0.28579"
+      rpy="0 0 0" />
+    <parent
+      link="FR_KFE_Link" />
+    <child
+      link="FR_foot_Link" />
+    <axis
+      xyz="0 0 0" />
+  </joint>
+  <link
+    name="FL_HAA_Link">
+    <inertial>
+      <origin
+        xyz="0.066117 0.00065074 -0.063318"
+        rpy="0 0 0" />
+      <mass
+        value="2.0123" />
+      <inertia
+        ixx="0.003079"
+        ixy="0"
+        ixz="-6.92E-05"
+        iyy="0.003724"
+        iyz="0"
+        izz="0.00329" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/FL_HAA_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.75294 0.75294 0.75294 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/FL_HAA_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FL_HAA_joint"
+    type="revolute">
+    <origin
+      xyz="0.19675 0.13 0"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="FL_HAA_Link" />
+    <axis
+      xyz="1 0 0" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="120"
+      velocity="16.55" />
+  </joint>
+  <link
+    name="FL_HFE_Link">
+    <inertial>
+      <origin
+        xyz="-0.052729 -0.039625 -0.095051"
+        rpy="0 0 0" />
+      <mass
+        value="0.6184" />
+      <inertia
+        ixx="0.003892"
+        ixy="0"
+        ixz="-0.001333"
+        iyy="0.003817"
+        iyz="0"
+        izz="0.002519" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/FL_HFE_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.79216 0.81961 0.93333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/FL_HFE_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FL_HFE_joint"
+    type="revolute">
+    <origin
+      xyz="0.067 0.0415 -0.071"
+      rpy="0 0 0" />
+    <parent
+      link="FL_HAA_Link" />
+    <child
+      link="FL_HFE_Link" />
+    <axis
+      xyz="0 1 0" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="120"
+      velocity="16.55" />
+  </joint>
+  <link
+    name="FL_KFE_Link">
+    <inertial>
+      <origin
+        xyz="0.030274 -0.040477 -0.052484"
+        rpy="0 0 0" />
+      <mass
+        value="2.4859" />
+      <inertia
+        ixx="0.02009"
+        ixy="0"
+        ixz="0.009856"
+        iyy="0.02535"
+        iyz="0"
+        izz="0.008719" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/FL_KFE_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 0.4" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/FL_KFE_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FL_KFE_joint"
+    type="revolute">
+    <origin
+      xyz="-0.11 0 -0.19053"
+      rpy="0 0 0" />
+    <parent
+      link="FL_HFE_Link" />
+    <child
+      link="FL_KFE_Link" />
+    <axis
+      xyz="0 1 0" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="120"
+      velocity="16.55" />
+  </joint>
+  <link
+    name="FL_foot_Link">
+    <inertial>
+      <origin
+        xyz="0.0030487 6.238E-09 -0.0050326"
+        rpy="0 0 0" />
+      <mass
+        value="0.20392" />
+      <inertia
+        ixx="0.0001531"
+        ixy="5.0065E-11"
+        ixz="-1.215E-05"
+        iyy="0.00015322"
+        iyz="5.0038E-11"
+        izz="0.00016744" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/FL_foot_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/FL_foot_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FL_foot_joint"
+    type="fixed">
+    <origin
+      xyz="0.164999999999971 -0.041499999999999 -0.285788383248878"
+      rpy="0 0 0" />
+    <parent
+      link="FL_KFE_Link" />
+    <child
+      link="FL_foot_Link" />
+    <axis
+      xyz="0 0 0" />
+  </joint>
+  <link
+    name="RR_HAA_Link">
+    <inertial>
+      <origin
+        xyz="-0.066439 -0.00065369 -0.063599"
+        rpy="0 0 0" />
+      <mass
+        value="2.0033" />
+      <inertia
+        ixx="0.003079"
+        ixy="0"
+        ixz="0"
+        iyy="0.003724"
+        iyz="0"
+        izz="0.00329" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/RR_HAA_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.75294 0.75294 0.75294 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/RR_HAA_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="RR_HAA_joint"
+    type="revolute">
+    <origin
+      xyz="-0.19675 -0.13 0"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="RR_HAA_Link" />
+    <axis
+      xyz="1 0 0" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="120"
+      velocity="16.55" />
+  </joint>
+  <link
+    name="RR_HFE_Link">
+    <inertial>
+      <origin
+        xyz="0.052729 0.039625 -0.095051"
+        rpy="0 0 0" />
+      <mass
+        value="0.6184" />
+      <inertia
+        ixx="0.003892"
+        ixy="0"
+        ixz="-0.001333"
+        iyy="0.003817"
+        iyz="0"
+        izz="0.002519" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/RR_HFE_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.79216 0.81961 0.93333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/RR_HFE_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="RR_HFE_joint"
+    type="revolute">
+    <origin
+      xyz="-0.067 -0.0415 -0.071"
+      rpy="0 0 0" />
+    <parent
+      link="RR_HAA_Link" />
+    <child
+      link="RR_HFE_Link" />
+    <axis
+      xyz="0 1 0" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="120"
+      velocity="16.55" />
+  </joint>
+  <link
+    name="RR_KFE_Link">
+    <inertial>
+      <origin
+        xyz="-0.030274 0.040477 -0.052484"
+        rpy="0 0 0" />
+      <mass
+        value="2.4859" />
+      <inertia
+        ixx="0.02009"
+        ixy="0"
+        ixz="0.009856"
+        iyy="0.02535"
+        iyz="0"
+        izz="0.008719" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/RR_KFE_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.25098 0.25098 0.25098 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/RR_KFE_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="RR_KFE_joint"
+    type="revolute">
+    <origin
+      xyz="0.11 0 -0.19053"
+      rpy="0 0 0" />
+    <parent
+      link="RR_HFE_Link" />
+    <child
+      link="RR_KFE_Link" />
+    <axis
+      xyz="0 1 0" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="120"
+      velocity="16.55" />
+  </joint>
+  <link
+    name="RR_foot_Link">
+    <inertial>
+      <origin
+        xyz="-0.0030487 -6.238E-09 -0.0050326"
+        rpy="0 0 0" />
+      <mass
+        value="0.20392" />
+      <inertia
+        ixx="0.0001531"
+        ixy="5.0065E-11"
+        ixz="1.215E-05"
+        iyy="0.00015322"
+        iyz="-5.0038E-11"
+        izz="0.00016744" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/RR_foot_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/RR_foot_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="RR_foot_joint"
+    type="fixed">
+    <origin
+      xyz="-0.165000000000011 0.0415000000000048 -0.285788383248852"
+      rpy="0 0 0" />
+    <parent
+      link="RR_KFE_Link" />
+    <child
+      link="RR_foot_Link" />
+    <axis
+      xyz="0 0 0" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="120"
+      velocity="16.55" />
+  </joint>
+  <link
+    name="RL_HAA_Link">
+    <inertial>
+      <origin
+        xyz="-0.066371 0.00065369 -0.063599"
+        rpy="0 0 0" />
+      <mass
+        value="2.0033" />
+      <inertia
+        ixx="0.003079"
+        ixy="0"
+        ixz="0"
+        iyy="0.003724"
+        iyz="0"
+        izz="0.00329" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/RL_HAA_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.25098 0.25098 0.25098 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/RL_HAA_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="RL_HAA_joint"
+    type="revolute">
+    <origin
+      xyz="-0.19675 0.13 0"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="RL_HAA_Link" />
+    <axis
+      xyz="1 0 0" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="120"
+      velocity="16.55" />
+  </joint>
+  <link
+    name="RL_HFE_Link">
+    <inertial>
+      <origin
+        xyz="0.052722 -0.03965 -0.09505"
+        rpy="0 0 0" />
+      <mass
+        value="0.61808" />
+      <inertia
+        ixx="0.003892"
+        ixy="0"
+        ixz="-0.001333"
+        iyy="0.003817"
+        iyz="0"
+        izz="0.002519" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/RL_HFE_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.79216 0.81961 0.93333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/RL_HFE_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="RL_HFE_joint"
+    type="revolute">
+    <origin
+      xyz="-0.067 0.0415 -0.071"
+      rpy="0 0 0" />
+    <parent
+      link="RL_HAA_Link" />
+    <child
+      link="RL_HFE_Link" />
+    <axis
+      xyz="0 1 0" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="120"
+      velocity="16.55" />
+  </joint>
+  <link
+    name="RL_KFE_Link">
+    <inertial>
+      <origin
+        xyz="-0.030295 -0.040477 -0.052517"
+        rpy="0 0 0" />
+      <mass
+        value="2.4859" />
+      <inertia
+        ixx="0.02009"
+        ixy="0"
+        ixz="0.009856"
+        iyy="0.02535"
+        iyz="0"
+        izz="0.008719" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/RL_KFE_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.25098 0.25098 0.25098 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/RL_KFE_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="RL_KFE_joint"
+    type="revolute">
+    <origin
+      xyz="0.11 0 -0.19053"
+      rpy="0 0 0" />
+    <parent
+      link="RL_HFE_Link" />
+    <child
+      link="RL_KFE_Link" />
+    <axis
+      xyz="0 1 0" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="120"
+      velocity="16.55" />
+  </joint>
+  <link
+    name="RL_foot_Link">
+    <inertial>
+      <origin
+        xyz="-0.0030487 -6.238E-09 -0.0050326"
+        rpy="0 0 0" />
+      <mass
+        value="0.20392" />
+      <inertia
+        ixx="0.0001531"
+        ixy="5.0065E-11"
+        ixz="1.215E-05"
+        iyy="0.00015322"
+        iyz="-5.0038E-11"
+        izz="0.00016744" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/RL_foot_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/RL_foot_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="RL_foot_joint"
+    type="fixed">
+    <origin
+      xyz="-0.16499999999975 -0.0414999999999999 -0.285788383248382"
+      rpy="0 0 0" />
+    <parent
+      link="RL_KFE_Link" />
+    <child
+      link="RL_foot_Link" />
+    <axis
+      xyz="0 0 0" />
+  </joint>
+  <link
+    name="Waist_Yaw_Link">
+    <inertial>
+      <origin
+        xyz="4.0225E-05 -0.0045147 0.061542"
+        rpy="0 0 0" />
+      <mass
+        value="1.9049" />
+      <inertia
+        ixx="0.002799"
+        ixy="0"
+        ixz="0"
+        iyy="0.003084"
+        iyz="0"
+        izz="0.003044" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/Waist_Yaw_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/Waist_Yaw_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="Waist_Yaw_joint"
+    type="revolute">
+    <origin
+      xyz="0.12375 0 0.057"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="Waist_Yaw_Link" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="60"
+      velocity="18.43" />
+  </joint>
+  <link
+    name="Torso_Link">
+    <inertial>
+      <origin
+        xyz="0.001109 0.046252 0.21176"
+        rpy="0 0 0" />
+      <mass
+        value="6.5995" />
+      <inertia
+        ixx="0.073793"
+        ixy="0"
+        ixz="0"
+        iyy="0.049595"
+        iyz="0"
+        izz="0.042042" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/Torso_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.75294 0.75294 0.75294 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/Torso_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="Waist_Pitch_joint"
+    type="revolute">
+    <origin
+      xyz="0 -0.045 0.069"
+      rpy="0 0 0" />
+    <parent
+      link="Waist_Yaw_Link" />
+    <child
+      link="Torso_Link" />
+    <axis
+      xyz="0 1 0" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="120"
+      velocity="16.55" />
+  </joint>
+  <link
+    name="Head_Yaw_Link">
+    <inertial>
+      <origin
+        xyz="6.429E-05 -0.001518 0.035038"
+        rpy="0 0 0" />
+      <mass
+        value="0.30908" />
+      <inertia
+        ixx="0.00019793"
+        ixy="0"
+        ixz="0"
+        iyy="0.00010793"
+        iyz="0"
+        izz="0.0001997" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/Head_Yaw_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.75294 0.75294 0.75294 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/Head_Yaw_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="Head_Yaw_joint"
+    type="revolute">
+    <origin
+      xyz="0 0.045 0.357"
+      rpy="0 0 0" />
+    <parent
+      link="Torso_Link" />
+    <child
+      link="Head_Yaw_Link" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="7"
+      velocity="18.64" />
+  </joint>
+  <link
+    name="Head_Pitch_Link">
+    <inertial>
+      <origin
+        xyz="-0.00028329 0.026023 0.069468"
+        rpy="0 0 0" />
+      <mass
+        value="0.19819" />
+      <inertia
+        ixx="0.00090004"
+        ixy="0"
+        ixz="0"
+        iyy="0.00055058"
+        iyz="0"
+        izz="0.00062665" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/Head_Pitch_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.79216 0.81961 0.93333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/Head_Pitch_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="Head_Pitch_joint"
+    type="revolute">
+    <origin
+      xyz="0 -0.03 0.037"
+      rpy="0 0 0" />
+    <parent
+      link="Head_Yaw_Link" />
+    <child
+      link="Head_Pitch_Link" />
+    <axis
+      xyz="0 1 0" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="7"
+      velocity="18.64" />
+  </joint>
+  <link
+    name="Head_camera_Link">
+    <inertial>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <mass
+        value="0.38" />
+      <inertia
+        ixx="0.0005135"
+        ixy="0"
+        ixz="0"
+        iyy="4.804E-05"
+        iyz="0"
+        izz="0.0005083" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/Head_camera_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.79216 0.81961 0.93333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/Head_camera_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="Head_camera_joint"
+    type="fixed">
+    <origin
+      xyz="0.035 0.029999 0.071"
+      rpy="0 0 0" />
+    <parent
+      link="Head_Pitch_Link" />
+    <child
+      link="Head_camera_Link" />
+    <axis
+      xyz="0 0 0" />
+  </joint>
+  <link
+    name="L_SH_Pitch_Link">
+    <inertial>
+      <origin
+        xyz="0.0035578 0.074697 -0.040032"
+        rpy="0 0 0" />
+      <mass
+        value="1.2192" />
+      <inertia
+        ixx="0.002686"
+        ixy="0"
+        ixz="0"
+        iyy="0.002187"
+        iyz="0"
+        izz="0.001894" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/L_SH_Pitch_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.75294 0.75294 0.75294 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/L_SH_Pitch_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="L_SH_Pitch_joint"
+    type="revolute">
+    <origin
+      xyz="0 0.168 0.256"
+      rpy="0 0 0" />
+    <parent
+      link="Torso_Link" />
+    <child
+      link="L_SH_Pitch_Link" />
+    <axis
+      xyz="0 1 0" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="60"
+      velocity="18.43" />
+  </joint>
+  <link
+    name="L_SH_Roll_Link">
+    <inertial>
+      <origin
+        xyz="-0.034489 4.8326E-05 -0.055964"
+        rpy="0 0 0" />
+      <mass
+        value="0.61691" />
+      <inertia
+        ixx="0.001425"
+        ixy="0"
+        ixz="0"
+        iyy="0.001002"
+        iyz="0"
+        izz="0.0009719" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/L_SH_Roll_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.75294 0.75294 0.75294 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/L_SH_Roll_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="L_SH_Roll_joint"
+    type="revolute">
+    <origin
+      xyz="0.037 0.085 -0.05"
+      rpy="0 0 0" />
+    <parent
+      link="L_SH_Pitch_Link" />
+    <child
+      link="L_SH_Roll_Link" />
+    <axis
+      xyz="1 0 0" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="60"
+      velocity="18.43" />
+  </joint>
+  <link
+    name="L_SH_Yaw_Link">
+    <inertial>
+      <origin
+        xyz="-0.00016245 -0.00084728 -0.057961"
+        rpy="0 0 0" />
+      <mass
+        value="0.99351" />
+      <inertia
+        ixx="0.00178"
+        ixy="0"
+        ixz="0"
+        iyy="0.001893"
+        iyz="0"
+        izz="0.0007767" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/L_SH_Yaw_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.75294 0.75294 0.75294 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/L_SH_Yaw_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="L_SH_Yaw_joint"
+    type="revolute">
+    <origin
+      xyz="-0.039 0 -0.099"
+      rpy="0 0 0" />
+    <parent
+      link="L_SH_Roll_Link" />
+    <child
+      link="L_SH_Yaw_Link" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="34"
+      velocity="11.62" />
+  </joint>
+  <link
+    name="L_EL_Pitch_Link">
+    <inertial>
+      <origin
+        xyz="0.039 0.03191 8.9973E-05"
+        rpy="0 0 0" />
+      <mass
+        value="0.206" />
+      <inertia
+        ixx="0.0002965"
+        ixy="0"
+        ixz="0"
+        iyy="0.0002974"
+        iyz="0"
+        izz="0.0002974" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/L_EL_Pitch_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.75294 0.75294 0.75294 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/L_EL_Pitch_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="L_EL_Pitch_joint"
+    type="revolute">
+    <origin
+      xyz="0 -0.032 -0.093"
+      rpy="0 0 0" />
+    <parent
+      link="L_SH_Yaw_Link" />
+    <child
+      link="L_EL_Pitch_Link" />
+    <axis
+      xyz="0 1 0" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="34"
+      velocity="11.62" />
+  </joint>
+  <link
+    name="L_EL_Yaw_Link">
+    <inertial>
+      <origin
+        xyz="0.035035 -0.0001059 -0.031591"
+        rpy="0 0 0" />
+      <mass
+        value="0.99342" />
+      <inertia
+        ixx="0.0007797"
+        ixy="0"
+        ixz="0"
+        iyy="0.001779"
+        iyz="0"
+        izz="0.001891" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/L_EL_Yaw_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.75294 0.75294 0.75294 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/L_EL_Yaw_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="L_EL_Yaw_joint"
+    type="revolute">
+    <origin
+      xyz="0.078 0.032 0.032"
+      rpy="0 0 0" />
+    <parent
+      link="L_EL_Pitch_Link" />
+    <child
+      link="L_EL_Yaw_Link" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="34"
+      velocity="11.62" />
+  </joint>
+  <link
+    name="R_SH_Pitch_Link">
+    <inertial>
+      <origin
+        xyz="0.0035578 -0.074449 -0.040032"
+        rpy="0 0 0" />
+      <mass
+        value="1.2192" />
+      <inertia
+        ixx="0.002686"
+        ixy="0"
+        ixz="0"
+        iyy="0.002187"
+        iyz="0"
+        izz="0.001894" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/R_SH_Pitch_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.75294 0.75294 0.75294 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/R_SH_Pitch_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="R_SH_Pitch_joint"
+    type="revolute">
+    <origin
+      xyz="0 -0.078 0.256"
+      rpy="0 0 0" />
+    <parent
+      link="Torso_Link" />
+    <child
+      link="R_SH_Pitch_Link" />
+    <axis
+      xyz="0 1 0" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="60"
+      velocity="18.43" />
+  </joint>
+  <link
+    name="R_SH_Roll_Link">
+    <inertial>
+      <origin
+        xyz="-0.034498 -4.8286E-05 -0.05597"
+        rpy="0 0 0" />
+      <mass
+        value="0.61742" />
+      <inertia
+        ixx="0.001425"
+        ixy="0"
+        ixz="0"
+        iyy="0.001002"
+        iyz="0"
+        izz="0.0009719" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/R_SH_Roll_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.75294 0.75294 0.75294 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/R_SH_Roll_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="R_SH_Roll_joint"
+    type="revolute">
+    <origin
+      xyz="0.037 -0.085 -0.05"
+      rpy="0 0 0" />
+    <parent
+      link="R_SH_Pitch_Link" />
+    <child
+      link="R_SH_Roll_Link" />
+    <axis
+      xyz="1 0 0" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="60"
+      velocity="18.43" />
+  </joint>
+  <link
+    name="R_SH_Yaw_Link">
+    <inertial>
+      <origin
+        xyz="0.00023989 0.0008429 -0.057958"
+        rpy="0 0 0" />
+      <mass
+        value="0.99364" />
+      <inertia
+        ixx="0.00178"
+        ixy="0"
+        ixz="0"
+        iyy="0.001893"
+        iyz="0"
+        izz="0.0007767" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/R_SH_Yaw_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.75294 0.75294 0.75294 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/R_SH_Yaw_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="R_SH_Yaw_joint"
+    type="revolute">
+    <origin
+      xyz="-0.039 0 -0.099"
+      rpy="0 0 0" />
+    <parent
+      link="R_SH_Roll_Link" />
+    <child
+      link="R_SH_Yaw_Link" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="34"
+      velocity="11.62" />
+  </joint>
+  <link
+    name="R_EL_Pitch_Link">
+    <inertial>
+      <origin
+        xyz="0.039 -0.031931 6.9008E-05"
+        rpy="0 0 0" />
+      <mass
+        value="0.20674" />
+      <inertia
+        ixx="0.0002965"
+        ixy="0"
+        ixz="0"
+        iyy="0.0002974"
+        iyz="0"
+        izz="0.0002974" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/R_EL_Pitch_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.75294 0.75294 0.75294 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/R_EL_Pitch_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="R_EL_Pitch_joint"
+    type="revolute">
+    <origin
+      xyz="0 0.032 -0.093"
+      rpy="0 0 0" />
+    <parent
+      link="R_SH_Yaw_Link" />
+    <child
+      link="R_EL_Pitch_Link" />
+    <axis
+      xyz="0 1 0" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="34"
+      velocity="11.62" />
+  </joint>
+  <link
+    name="R_EL_Yaw_Link">
+    <inertial>
+      <origin
+        xyz="0.035037 0.00016429 -0.031108"
+        rpy="0 0 0" />
+      <mass
+        value="0.99356" />
+      <inertia
+        ixx="0.0007797"
+        ixy="0"
+        ixz="0"
+        iyy="0.001779"
+        iyz="0"
+        izz="0.001891" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/R_EL_Yaw_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.75294 0.75294 0.75294 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Sagittarius3/meshes/R_EL_Yaw_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="R_EL_Yaw_joint"
+    type="revolute">
+    <origin
+      xyz="0.078 -0.032 0.032"
+      rpy="0 0 0" />
+    <parent
+      link="R_EL_Pitch_Link" />
+    <child
+      link="R_EL_Yaw_Link" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-3.14"
+      upper="3.14"
+      effort="34"
+      velocity="11.62" />
+  </joint>
+</robot>

@@ -73,3 +73,12 @@ tests/
 # TacSL sensor
 **/tactile_record/*
 **/gelsight_r15_data/*
+
+# --- sagittarius_training ---
+# Training logs and checkpoints (tens of GB)
+logs/
+# Zipped USD bundles and archives (USD files are already ignored above)
+*.zip
+# Backup / scratch files
+*.bak
+convert_log*.txt

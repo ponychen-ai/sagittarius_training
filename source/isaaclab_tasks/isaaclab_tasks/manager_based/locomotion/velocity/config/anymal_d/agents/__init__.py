@@ -2,3 +2,5 @@
 # All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
+from .rsl_rl_alarm_cfg import AnymalDAlarmPPORunnerCfg, AnymalDAlarmPPORunnerLSTMCfg
+from .rsl_rl_np3o_cfg import AnymalDAlarmNP3ORunnerCfg

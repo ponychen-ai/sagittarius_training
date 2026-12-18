@@ -1,3 +1,11 @@
+# sagittarius_training
+
+Training Sagittarius using reinforcement learning, built on [Isaac Lab](https://github.com/isaac-sim/IsaacLab).
+
+Robot assets live in `Sagittarius3/`, `Sagittarius(force_sensor)/` and `Sagittarius(gripper)/` (meshes and URDF; the converted `.usd` files are not tracked and must be regenerated locally). Task configs are under `source/isaaclab_tasks/isaaclab_tasks/manager_based/locomotion/velocity/config/`.
+
+---
+
 ![Isaac Lab](docs/source/_static/isaaclab.jpg)
 
 ---

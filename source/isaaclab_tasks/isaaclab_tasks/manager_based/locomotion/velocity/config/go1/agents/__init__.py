@@ -2,3 +2,4 @@
 # All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
+from .rsl_rl_np3o_cfg import Go1AlarmNP3ORunnerCfg

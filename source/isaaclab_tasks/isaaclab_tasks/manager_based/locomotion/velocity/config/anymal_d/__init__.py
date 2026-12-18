@@ -1,78 +1,110 @@
-# Copyright (c) 2022-2026, The Isaac Lab Project Developers (https://github.com/isaac-sim/IsaacLab/blob/main/CONTRIBUTORS.md).
-# All rights reserved.
-#
-# SPDX-License-Identifier: BSD-3-Clause
-
+from .alarm_env_cfg import AnymalDAlarmEnvCfg, AnymalDAlarmEnvCfg_PLAY
 import gymnasium as gym
-
 from . import agents
-
-##
-# Register Gym environments.
-##
-
 gym.register(
-    id="Isaac-Velocity-Flat-Anymal-D-v0",
+    id="Isaac-Velocity-Rough-AnymalD-ALARM-v0",
     entry_point="isaaclab.envs:ManagerBasedRLEnv",
     disable_env_checker=True,
     kwargs={
-        "env_cfg_entry_point": f"{__name__}.flat_env_cfg:AnymalDFlatEnvCfg",
-        "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:AnymalDFlatPPORunnerCfg",
-        "rsl_rl_recurrent_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:AnymalDFlatPPORunnerRecurrentCfg",
-        "rsl_rl_distillation_cfg_entry_point": (
-            f"{agents.__name__}.rsl_rl_distillation_cfg:AnymalDFlatDistillationRunnerCfg"
-        ),
-        "rsl_rl_distillation_recurrent_cfg_entry_point": (
-            f"{agents.__name__}.rsl_rl_distillation_cfg:AnymalDFlatDistillationRunnerRecurrentCfg"
-        ),
-        "rsl_rl_with_symmetry_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:AnymalDFlatPPORunnerWithSymmetryCfg",
-        "skrl_cfg_entry_point": f"{agents.__name__}:skrl_flat_ppo_cfg.yaml",
+        "env_cfg_entry_point": f"{__name__}.alarm_env_cfg:AnymalDAlarmEnvCfg",
+        "rsl_rl_alarm_cfg_entry_point": f"{agents.__name__}.rsl_rl_alarm_cfg:AnymalDAlarmPPORunnerCfg",
+        "rsl_rl_alarm_lstm_cfg_entry_point": f"{agents.__name__}.rsl_rl_alarm_cfg:AnymalDAlarmPPORunnerLSTMCfg",
     },
 )
 
 gym.register(
-    id="Isaac-Velocity-Flat-Anymal-D-Play-v0",
+    id="Isaac-Velocity-Rough-AnymalD-ALARM-Play-v0",
     entry_point="isaaclab.envs:ManagerBasedRLEnv",
     disable_env_checker=True,
     kwargs={
-        "env_cfg_entry_point": f"{__name__}.flat_env_cfg:AnymalDFlatEnvCfg_PLAY",
-        "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:AnymalDFlatPPORunnerCfg",
-        "rsl_rl_recurrent_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:AnymalDFlatPPORunnerRecurrentCfg",
-        "rsl_rl_distillation_cfg_entry_point": (
-            f"{agents.__name__}.rsl_rl_distillation_cfg:AnymalDFlatDistillationRunnerCfg"
-        ),
-        "rsl_rl_distillation_recurrent_cfg_entry_point": (
-            f"{agents.__name__}.rsl_rl_distillation_cfg:AnymalDFlatDistillationRunnerRecurrentCfg"
-        ),
-        "rsl_rl_with_symmetry_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:AnymalDFlatPPORunnerWithSymmetryCfg",
-        "skrl_cfg_entry_point": f"{agents.__name__}:skrl_flat_ppo_cfg.yaml",
+        "env_cfg_entry_point": f"{__name__}.alarm_env_cfg:AnymalDAlarmEnvCfg_PLAY",
+        "rsl_rl_alarm_cfg_entry_point": f"{agents.__name__}.rsl_rl_alarm_cfg:AnymalDAlarmPPORunnerCfg",
+    },
+)
+
+from .alarm_env import AlarmEnv
+from .agents.rsl_rl_np3o_cfg import AnymalDAlarmNP3ORunnerCfg
+
+gym.register(
+    id="Isaac-Velocity-Rough-AnymalD-NP3O-v0",
+    entry_point="isaaclab_tasks.manager_based.locomotion.velocity.config.anymal_d.alarm_env:AlarmEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.alarm_env_cfg:AnymalDAlarmEnvCfg",
+        "rsl_rl_np3o_cfg_entry_point": f"{agents.__name__}.rsl_rl_np3o_cfg:AnymalDAlarmNP3ORunnerCfg",
     },
 )
 
 gym.register(
-    id="Isaac-Velocity-Rough-Anymal-D-v0",
-    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    id="Isaac-Velocity-Rough-AnymalD-NP3O-Play-v0",
+    entry_point="isaaclab_tasks.manager_based.locomotion.velocity.config.anymal_d.alarm_env:AlarmEnv",
     disable_env_checker=True,
     kwargs={
-        "env_cfg_entry_point": f"{__name__}.rough_env_cfg:AnymalDRoughEnvCfg",
-        "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:AnymalDRoughPPORunnerCfg",
-        "rsl_rl_with_symmetry_cfg_entry_point": (
-            f"{agents.__name__}.rsl_rl_ppo_cfg:AnymalDRoughPPORunnerWithSymmetryCfg"
-        ),
-        "skrl_cfg_entry_point": f"{agents.__name__}:skrl_rough_ppo_cfg.yaml",
+        "env_cfg_entry_point": f"{__name__}.alarm_env_cfg:AnymalDAlarmEnvCfg_PLAY",
+        "rsl_rl_np3o_cfg_entry_point": f"{agents.__name__}.rsl_rl_np3o_cfg:AnymalDAlarmNP3ORunnerCfg",
+    },
+)
+
+
+# ===== Sagittarius 人馬 =====
+gym.register(
+    id="Isaac-Velocity-Rough-Sagittarius-NP3O-v0",
+    entry_point="isaaclab_tasks.manager_based.locomotion.velocity.config.anymal_d.alarm_env:AlarmEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.sagittarius_env_cfg:SagittariusAlarmEnvCfg",
+        "rsl_rl_np3o_cfg_entry_point": f"{agents.__name__}.rsl_rl_np3o_cfg:AnymalDAlarmNP3ORunnerCfg",
     },
 )
 
 gym.register(
-    id="Isaac-Velocity-Rough-Anymal-D-Play-v0",
-    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    id="Isaac-Velocity-Rough-Sagittarius-NP3O-Play-v0",
+    entry_point="isaaclab_tasks.manager_based.locomotion.velocity.config.anymal_d.alarm_env:AlarmEnv",
     disable_env_checker=True,
     kwargs={
-        "env_cfg_entry_point": f"{__name__}.rough_env_cfg:AnymalDRoughEnvCfg_PLAY",
-        "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:AnymalDRoughPPORunnerCfg",
-        "rsl_rl_with_symmetry_cfg_entry_point": (
-            f"{agents.__name__}.rsl_rl_ppo_cfg:AnymalDRoughPPORunnerWithSymmetryCfg"
-        ),
-        "skrl_cfg_entry_point": f"{agents.__name__}:skrl_rough_ppo_cfg.yaml",
+        "env_cfg_entry_point": f"{__name__}.sagittarius_env_cfg:SagittariusAlarmEnvCfg_PLAY",
+        "rsl_rl_np3o_cfg_entry_point": f"{agents.__name__}.rsl_rl_np3o_cfg:AnymalDAlarmNP3ORunnerCfg",
+    },
+)
+
+
+gym.register(
+    id="Isaac-Velocity-Rough-Sagittarius-Lower-NP3O-v0",
+    entry_point="isaaclab_tasks.manager_based.locomotion.velocity.config.anymal_d.alarm_env:AlarmEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.sagittarius_env_cfg:SagittariusLowerAlarmEnvCfg",
+        "rsl_rl_np3o_cfg_entry_point": f"{agents.__name__}.rsl_rl_np3o_cfg:SagittariusLowerNP3ORunnerCfg",
+    },
+)
+
+gym.register(
+    id="Isaac-Velocity-Rough-Sagittarius-Lower-NP3O-Play-v0",
+    entry_point="isaaclab_tasks.manager_based.locomotion.velocity.config.anymal_d.alarm_env:AlarmEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.sagittarius_env_cfg:SagittariusLowerAlarmEnvCfg_PLAY",
+        "rsl_rl_np3o_cfg_entry_point": f"{agents.__name__}.rsl_rl_np3o_cfg:SagittariusLowerNP3ORunnerCfg",
+    },
+)
+
+# ===== Sagittarius 人馬對稱 =====
+gym.register(
+    id="Isaac-Velocity-Rough-Sagittarius-sym-NP3O-v0",
+    entry_point="isaaclab_tasks.manager_based.locomotion.velocity.config.anymal_d.alarm_env:AlarmEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.sagittarius_env_cfg:SagittariusAlarmEnvCfg",
+        "rsl_rl_np3o_cfg_entry_point": f"{agents.__name__}.rsl_rl_np3o_cfg:SagittariusNP3ORunnerCfg",
+    },
+)
+
+gym.register(
+    id="Isaac-Velocity-Rough-Sagittarius-sym-NP3O-Play-v0",
+    entry_point="isaaclab_tasks.manager_based.locomotion.velocity.config.anymal_d.alarm_env:AlarmEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.sagittarius_env_cfg:SagittariusAlarmEnvCfg_PLAY",
+        "rsl_rl_np3o_cfg_entry_point": f"{agents.__name__}.rsl_rl_np3o_cfg:SagittariusNP3ORunnerCfg",
     },
 )
