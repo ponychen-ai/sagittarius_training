@@ -882,7 +882,7 @@
     <parent link="L_EL_Yaw_Link" />
     <child link="L_WR_Roll_Link" />
     <axis xyz="1 0 0" />
-    <limit lower="-1.5708" upper="1.5708" effort="34" velocity="11.62" />
+    <limit lower="-2.8798" upper="2.8798" effort="34" velocity="11.62" />
   </joint>
   <link name="L_Gripper_Mount_Link">
     <inertial>
@@ -1076,7 +1076,7 @@
     <parent link="R_EL_Yaw_Link" />
     <child link="R_WR_Roll_Link" />
     <axis xyz="1 0 0" />
-    <limit lower="-1.5708" upper="1.5708" effort="34" velocity="11.62" />
+    <limit lower="-2.8798" upper="2.8798" effort="34" velocity="11.62" />
   </joint>
   <link name="R_Gripper_Mount_Link">
     <inertial>
