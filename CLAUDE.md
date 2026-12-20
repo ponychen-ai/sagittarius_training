@@ -46,6 +46,16 @@
 - 測試方式：MuJoCo 只模擬馬達 / EtherCAT 從站與 IMU，真正的 C++ 控制器接在上面跑。實機上機前先做「吊起空跑」，並和 MuJoCo 固定機身模式的關節軌跡對照。
 - 未來會在 AGX Orin 導入 ROS 2 負責感知與高層命令，經 Orin NX 上的轉接節點轉成 LCM；主控制迴路維持 LCM，不改 ROS 2。
 
+## 參考文獻與方法（新的論文要補進來；完整表格見 PROGRESS.md）
+### 負載搬運／負載自適應步態
+- **MULE**（Kurva & Kolathaya, IEEE RA-L 2026, arXiv:2505.00488）：基礎步態策略 + 負載適應殘差策略（additive residual），只用本體感測。背負模式的參考架構、baseline 候選。
+- **Beyond Robustness**（Chang et al., ICRA 2025, doi:10.1109/ICRA55743.2025.11128639）：負載特性建模 + teacher–student，學生用本體感測推估動態負載；比較 NLW / LW / Oracle。最接近本論文的主要比較對象。
+- **PAMORT**（Namura et al., Fujitsu, arXiv:2610.05819）：以 TAR 為基礎的多目標 RL，策略以「移動 vs 負載穩定」偏好為條件，weight adjuster 線上調整；未固定的堆疊箱、無邊框平板；Go2 實機。
+- **Feeling Through the Load**（Mehta et al., arXiv:2610.08637）：柔順負載搬運策略（虛擬質量-彈簧-阻尼）+ 因果外力估測器，人可推負載引導路徑。交付給人那一段的參考。
+
+### 輕量化視覺納入步態控制器
+- （待整理）目前規劃：下半身 D435i 深度 → 幾何投影 → 前方 20–30 個稀疏高度點，訓練時用加雜訊的真值高度點。
+
 ## 已知的坑
 - MuJoCo 的 projected_gravity 正負號要反過來。
 - `last_action` 要存「策略原始輸出」，不要存處理過的值，否則會形成回饋迴圈。
