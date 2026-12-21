@@ -13,6 +13,7 @@
 - 我是成大電機所碩士生，做「人馬型機器人 Sagittarius」：四足下半身 + 人形上半身。
 - 碩論主軸：用強化學習訓練**負載自適應步態**。同一個策略、不需負載感測輸入，在「夾取 → 腰轉 180° 放到背上籃子 → 背著會滑動的物體走障礙賽道 → 取回交付」整個任務中維持穩定。夾取、放置、導航只是讓負載變化發生的手段，用簡單可靠的方法做。
 - 碩論進度與時程見 @PROGRESS.md
+- 背上負載測試的結果、指標定義、測試腳本用法見 @LOAD_TEST.md（之後有新的負載測試就更新這個檔）
 
 ## 硬體
 - 整機含夾爪約 58 kg。上半身裝在機身前端，估計重心在機身中心往前約 6 cm，前腳約承擔 60% 體重。
@@ -53,8 +54,14 @@
 - **PAMORT**（Namura et al., Fujitsu, arXiv:2610.05819）：以 TAR 為基礎的多目標 RL，策略以「移動 vs 負載穩定」偏好為條件，weight adjuster 線上調整；未固定的堆疊箱、無邊框平板；Go2 實機。
 - **Feeling Through the Load**（Mehta et al., arXiv:2610.08637）：柔順負載搬運策略（虛擬質量-彈簧-阻尼）+ 因果外力估測器，人可推負載引導路徑。交付給人那一段的參考。
 
+- 其他（2025 後，詳見 PROGRESS.md A-2）：RL 類 RINA（ICRA 2025）、LocoTouch（CoRL 2025，背部觸覺）、Proprioceptive Force Estimation（arXiv:2609.34222）、LOADNav（arXiv:2610.14596）、SOMA（arXiv:2610.20968）、SteadyTray（人形，arXiv:2603.10306）；模型式 OPI-PINNPC（arXiv:2503.06995）、Adaptive MPC online learning（arXiv:2510.15626）、Indirect Adaptive MPC（arXiv:2603.08831）、ZiMPedance（arXiv:2606.18883）、Gait-Dependent Passive Mechanism（arXiv:2609.11059）。
+
 ### 輕量化視覺納入步態控制器
-- （待整理）目前規劃：下半身 D435i 深度 → 幾何投影 → 前方 20–30 個稀疏高度點，訓練時用加雜訊的真值高度點。
+- 目前規劃：下半身 D435i 深度 → 幾何投影 → 前方 20–30 個稀疏高度點，訓練時用加雜訊的真值高度點。
+- **LOAD**（Ren, Zhu, Xiong, arXiv:2610.17930）：感知 + 隱式動力學特徵（GRU→6 維）+ 顯式慣性估測（獨立 GRU→10 維 log-Cholesky，detach 後給 actor），Go2 背 0–8 kg 走窄梁；student 用 424×240 深度圖，蒸餾時凍結動力學分支。負載是靜止沙包、episode 中不變（列為未來工作）→ 滑動負載、途中負載變化、上半身運動、稀疏高度點是我和它的差異。精讀筆記見 PROGRESS.md。
+- **PIE**（Luo et al., RA-L 2024, arXiv:2408.13740）：單階段，隱式（本體）+ 顯式（深度）雙層估測。
+- **AME / AME-2**（ETH, Science Robotics; arXiv:2506.09588 / 2601.08485）：注意力用本體感測挑選地形點 → 可決定稀疏高度點位置。
+- 其他（詳見 PROGRESS.md B）：DreamWaQ++（2409.19709，點雲）、Resource-Constrained Quadrupeds（2505.12537，ETH 開源）、WMP（2409.16784）、SoloParkour（2409.13678）、REAL（2603.17653，D435i + Jetson）、Gait-Adaptive Perceptive Humanoid（2512.07464，朝下相機 + 小 U-Net）、DPL（2510.07152）、Hiking in the Wild（2601.07718，Orin NX 50 Hz）、RPL（2602.03002）。
 
 ## 已知的坑
 - MuJoCo 的 projected_gravity 正負號要反過來。
