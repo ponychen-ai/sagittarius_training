@@ -108,3 +108,18 @@ gym.register(
         "rsl_rl_np3o_cfg_entry_point": f"{agents.__name__}.rsl_rl_np3o_cfg:SagittariusNP3ORunnerCfg",
     },
 )
+
+
+# ===== Sagittarius 背上負載：PPO + LOAD 式架構（第一版，TRAINING_SPEC.md）=====
+# S1 = 站好 + 姿態；S2 = + 負載速度、機身加速度；S3 = + 撞護欄（規格 7-5 的三個步驟）
+for _stage in ("S1", "S2", "S3"):
+    for _suffix, _cfg in (("", ""), ("-Play", "_PLAY")):
+        gym.register(
+            id=f"Isaac-Velocity-Rough-Sagittarius-LOAD-{_stage}{_suffix}-v0",
+            entry_point="isaaclab.envs:ManagerBasedRLEnv",
+            disable_env_checker=True,
+            kwargs={
+                "env_cfg_entry_point": f"{__name__}.sagittarius_load_env_cfg:SagittariusLoad{_stage}EnvCfg{_cfg}",
+                "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_load_cfg:SagittariusLoadPPORunnerCfg",
+            },
+        )

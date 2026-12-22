@@ -56,3 +56,15 @@ USD_PATH_LOWER = os.path.expanduser("~/Downloads/fang/IsaacLab/Sagittarius3/usd_
 SAGITTARIUS_LOWER_CFG = SAGITTARIUS_LEGS_CFG.replace(
     spawn=SAGITTARIUS_LEGS_CFG.spawn.replace(usd_path=USD_PATH_LOWER)
 )
+
+
+# ===== 背上負載版（籃子碰撞 = 底板 + 4 面護欄，給 LOAD 第一版訓練用）=====
+# USD 由 Sagittarius3/urdf/Sagittarius3_legs_basket.urdf 轉出（見 sagittarius_load_env_cfg.py 開頭的指令）。
+# 路徑以 repo 根目錄為準，換電腦不用改；也可以用環境變數 SAGITTARIUS_ROOT 指定。
+_REPO_ROOT = os.environ.get(
+    "SAGITTARIUS_ROOT", os.path.abspath(os.path.join(os.path.dirname(__file__), *[".."] * 8))
+)
+USD_PATH_BASKET = os.path.join(_REPO_ROOT, "Sagittarius3", "usd_basket", "Sagittarius3_legs_basket.usd")
+SAGITTARIUS_LEGS_BASKET_CFG = SAGITTARIUS_LEGS_CFG.replace(
+    spawn=SAGITTARIUS_LEGS_CFG.spawn.replace(usd_path=USD_PATH_BASKET)
+)
