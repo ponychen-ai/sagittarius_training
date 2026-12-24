@@ -212,8 +212,13 @@ python scripts/reinforcement_learning/rsl_rl/train.py --task Isaac-Velocity-Roug
 顯存夠的話，訓練中就能測：
 
 ```bash
-python scripts/reinforcement_learning/rsl_rl/eval_stairs.py --headless --ckpt logs/rsl_rl/sagittarius_load_v1/<資料夾>/model_3000.pt | grep STAIRS
+mkdir -p logs/eval/<資料夾>
 ```
+```bash
+python scripts/reinforcement_learning/rsl_rl/eval_stairs.py --headless --ckpt logs/rsl_rl/sagittarius_load_v1/<資料夾>/model_3000.pt | grep STAIRS | tee logs/eval/<資料夾>/stairs_3000.txt
+```
+
+`<資料夾>` 是完整名稱（含日期時間）。其他輪數把兩處的 3000 一起換掉。結果一定要存在 `logs/eval/<資料夾>/`，打包腳本會從那裡拿。
 
 20 cm 台階、空籃子，每個條件 32 次。前兩版的成功次數：
 
@@ -230,12 +235,12 @@ python scripts/reinforcement_learning/rsl_rl/eval_stairs.py --headless --ckpt lo
 A 結束後再做站立測試：
 
 ```bash
-python scripts/reinforcement_learning/rsl_rl/eval_stand.py --headless --mass 8 --ckpt logs/rsl_rl/sagittarius_load_v1/<資料夾>/model_14999.pt
+python scripts/reinforcement_learning/rsl_rl/eval_stand.py --headless --mass 8 --ckpt logs/rsl_rl/sagittarius_load_v1/<資料夾>/model_14999.pt | tee logs/eval/<資料夾>/stand_14999.txt
 ```
 
 規格的目標：各組跌倒率 < 5%、負載掉出率 < 1%、零命令 15 秒位移 < 5 cm、8 kg 站立的 pitch 偏移 < 1°。
 
-**做到這裡先停，回報結果，等專案主人同意再做 B。**
+**做到這裡先停：照第 10 節寫報告並打包，請同學上傳，等專案主人同意再做 B。**
 
 ## 9. 工作 B：負載獎勵比較（各 +5,000 輪）
 
@@ -256,14 +261,13 @@ python scripts/reinforcement_learning/rsl_rl/train.py --task Isaac-Velocity-Roug
 - B2 最後那個參數不能省：S2fix 的估測器學習率上限是 1e-3，S1fix 是 1e-4。不設成一樣，兩組就不只差獎勵。
 - 兩個都會停在 `model_19998.pt`。
 - 開始後確認 log 有 `Loading model checkpoint from: ...model_14999.pt`，而且兩次路徑相同。
+- 做完後，兩個最後存檔都照第 8 節做樓梯測試和站立測試（輪數換成 19998），再照第 10 節打包。
 
-## 10. 回傳與回報
+## 10. 整理結果並交給同學上傳
 
-每個工作要給專案主人：
-1. 整個 `logs/rsl_rl/sagittarius_load_v1/<資料夾>/`。太大時至少給最後一個 `model_*.pt`、`params/`、`events.out.tfevents.*`，以及做過樓梯測試的存檔。
-2. `logs/console/<名稱>.log`。
+每做完一個工作（A、B1、B2 各一次）就做這四步。**你負責整理和打包，由同學自己上傳雲端**；不要自己上傳，也不要放進 git。
 
-`logs/` 不會進 git，用隨身碟、scp 或雲端硬碟傳。回報格式：
+**第 1 步：寫報告**，存成 `logs/eval/<資料夾>/REPORT.md`：
 
 ```
 工作：A / B1 / B2
@@ -272,10 +276,41 @@ python scripts/reinforcement_learning/rsl_rl/train.py --task Isaac-Velocity-Roug
 跑到第幾輪：，有沒有中斷或續訓，有沒有警報
 最後 500 輪平均：跌倒率 G1/G2/G3、掉出率 G2/G3、地形等級、負載上限 G2/G3、mirror_gap
 樓梯測試：每個存檔的 STAIRS 輸出
+站立測試：eval_stand 輸出
 異常與疑問：
 ```
 
+數字要從 tensorboard 或 log 讀，沒有的就寫「沒有」，不要估。
+
+**第 2 步：打包**（訓練結束後才做）：
+
+```bash
+bash scripts/reinforcement_learning/rsl_rl/pack_results.sh <資料夾>
+```
+
+腳本只複製，不會刪除或修改原本的檔案。內容如下：
+
+| 檔案 | 用途 |
+|---|---|
+| `model_3000 / 5000 / 10000 / 17500.pt`（有的才帶）和最後一個 `model_*.pt` | 測試、接著訓練 |
+| `events.out.tfevents.*` | 畫訓練曲線 |
+| `params/`、`git/` | 訓練設定、開訓當時的程式版本 |
+| `<名稱>.log` | 終端機輸出 |
+| 樓梯、站立測試的結果、`REPORT.md` | 測試數據與報告 |
+| `INFO.txt`、`SHA256SUMS` | 顯卡與版本、檢查檔案有沒有傳壞 |
+
+想多帶其他輪數，就在後面列出全部要帶的，例如 `<資料夾> 3000 5000 8000 10000`。
+
+**第 3 步：檢查輸出**
+- 最後要出現「完成，上傳這一個檔」。
+- 出現「注意：沒有 …」就先補齊那個檔，把舊的 `logs/upload/<資料夾>` 改名，再重跑。
+- 有中斷續訓的話，每一段的資料夾都要各打包一次。
+
+**第 4 步：告訴同學**要上傳的檔案完整路徑（`logs/upload/<資料夾>.tar.gz`，一包約 50–100 MB）和畫面上那串 sha256，請他上傳後把連結和 sha256 一起傳給專案主人。
+
+原本的 `logs/rsl_rl/...` 資料夾**不要刪**，等專案主人確認收到且能開，再由同學決定。
+
 ## 11. 哪些測過、哪些沒有
 
-- 在 RTX 3080 Ti 用乾淨的 clone 測過：轉 USD，以及 S1fix 從頭開始、S2fix 續訓、B2 續訓（各 2–3 輪、160 環境）。另外在原本的 repo 用 4096 環境跑過 S1fix 12 輪。
+- 在 RTX 3080 Ti 用乾淨的 clone 測過：轉 USD，以及 S1fix 從頭開始、S2fix 續訓、B2 續訓（各 2–3 輪、160 環境）。另外在原本的 repo 用 4096 環境跑過 S1fix 12 輪。打包腳本用前兩版的訓練結果測過。
 - **沒測過**：第 4 節在全新環境的完整安裝、A6000 上的速度與顯存、8192 環境 + 對稱、`check_load_env.py` 配 S1fix 任務（原本的顯卡正在訓練，顯存不夠）。第 6 節通過前不要離開電腦；B1、B2 開始後先看前 20 輪。
