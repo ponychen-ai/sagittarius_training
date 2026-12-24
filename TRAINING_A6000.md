@@ -62,10 +62,10 @@ repo：`git@github.com:ponychen-ai/sagittarius_training.git`，分支 `main`。�
 ls rsl_rl_parkour/rsl_rl/modules/load_symmetry.py scripts/reinforcement_learning/rsl_rl/eval_stairs.py
 ```
 ```bash
-grep -rn "LOAD-S1fix-v0\|LOAD-S2fix-v0" source/isaaclab_tasks/isaaclab_tasks/manager_based/locomotion/velocity/config/anymal_d/__init__.py
+grep -n "(\"S1fix\"\|(\"S2fix\"" source/isaaclab_tasks/isaaclab_tasks/manager_based/locomotion/velocity/config/anymal_d/__init__.py
 ```
 
-通過條件：兩個檔案都在，且兩個任務都找得到。**少任何一個就停下來**，請專案主人先把修正版推上來，不要自己補寫。
+通過條件：兩個檔案都在，且第二個指令印出 S1fix、S2fix 兩行。**少任何一個就停下來**，請專案主人先把修正版推上來，不要自己補寫。
 
 記下版本，回報時要附：
 
