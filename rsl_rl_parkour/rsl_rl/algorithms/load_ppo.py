@@ -8,7 +8,12 @@
 4. 量「估測器造成的 KL」（只換 θ̂），用它自動調整估測器的學習率。
 
 保護：動作平均值超過 action_bound 的部分平方懲罰、action std 上限、自動警報（self.stop_reason，
-runner 看到就存檔並停止訓練）。遞迴策略不支援 symmetry / RND。
+runner 看到就存檔並停止訓練）。遞迴策略不支援 rsl_rl 內建的 symmetry / RND。
+
+左右對稱（mirror_augmentation，規格 8-2 第 3 點）：
+- rollout 時，鏡像觀測另外跑一條 GRU（有自己的 hidden state），它算出的 θ̂ 也存下來。
+- 更新時，每個 minibatch = 原本的樣本 + 鏡像樣本；鏡像樣本用自己的 hidden state 和自己的 θ̂。
+- 鏡像樣本的動作是「原動作的鏡像」，advantage / return / 舊機率照抄（鏡像世界裡發生的事一樣好、一樣機率）。
 """
 
 from __future__ import annotations
@@ -21,9 +26,11 @@ from tensordict import TensorDict
 
 from rsl_rl.algorithms.ppo import PPO
 from rsl_rl.models.load_model import EXPLICIT_CACHE_KEY, LoadActorModel
+from rsl_rl.modules.load_symmetry import LoadMirror
 from rsl_rl.utils import resolve_optimizer
 
 PPO_LR_MIN = 1.0e-5
+MIRROR_CACHE_KEY = EXPLICIT_CACHE_KEY + "_mirror"  # 鏡像那條 GRU 在 rollout 當下算出的 θ̂
 
 
 class CollapseGuard:
@@ -76,6 +83,7 @@ class LoadPPO(PPO):
         action_bound: float | None = None,
         action_bound_coef: float = 1.0e-3,
         guard_cfg: dict | None = None,
+        mirror_augmentation: bool = False,
         **kwargs,
     ) -> None:
         if kwargs.get("rnd_cfg") or kwargs.get("symmetry_cfg"):
@@ -101,25 +109,80 @@ class LoadPPO(PPO):
         obs_buf = self.storage.observations
         obs_buf[EXPLICIT_CACHE_KEY] = torch.zeros(*obs_buf.batch_size, self.actor.explicit_dim, device=self.device)
 
+        # 左右對稱：對照表由 construct_algorithm 從環境建立；twin = 鏡像那條的 (隱式, 顯式) hidden state
+        self.mirror_augmentation = mirror_augmentation
+        self.mirror: LoadMirror | None = None
+        self._twin_hidden: tuple[torch.Tensor, torch.Tensor] | None = None
+        if mirror_augmentation:
+            obs_buf[MIRROR_CACHE_KEY] = torch.zeros_like(obs_buf[EXPLICIT_CACHE_KEY])
+
         self.guard = CollapseGuard(**guard_cfg) if guard_cfg is not None else None
         self.stop_reason: str | None = None  # 有值 → runner 存檔並停止
         self._terrain_level: float | None = None
+
+    @staticmethod
+    def construct_algorithm(obs: TensorDict, env, cfg: dict, device: str) -> LoadPPO:
+        alg = PPO.construct_algorithm(obs, env, cfg, device)
+        if alg.mirror_augmentation:
+            alg.mirror = LoadMirror.from_env(env, device, alg.actor.explicit_names)
+        return alg
 
     # ------------------------------------------------------------------ rollout
     def act(self, obs: TensorDict) -> torch.Tensor:
         actions = super().act(obs)
         stored = obs.clone(recurse=False)  # 淺複製，不改到環境的 obs
         stored[EXPLICIT_CACHE_KEY] = self.actor.explicit_pred.detach()
+        if self.mirror is not None:
+            stored[MIRROR_CACHE_KEY] = self._step_twin(obs)
         self.transition.observations = stored
         return actions
+
+    def _step_twin(self, obs: TensorDict) -> torch.Tensor:
+        """鏡像那條 GRU 走一步，回傳它的 θ̂。hidden state 接在原本的後面一起存進 storage：
+        (隱式, 顯式, 鏡像隱式, 鏡像顯式)。借用 actor 的兩個 GRU，算完把原本的 hidden state 放回去。"""
+        actor = self.actor
+        own = actor.get_hidden_state()
+        if self.transition.hidden_states[0] is not None:
+            if self._twin_hidden is None:  # 中途才開始有 hidden state（不會發生，保險起見從 0 開始）
+                self._twin_hidden = tuple(torch.zeros_like(h) for h in own)
+            self.transition.hidden_states = (
+                (*self.transition.hidden_states[0], *self._twin_hidden), self.transition.hidden_states[1])
+        actor.reset(hidden_state=self._twin_hidden)
+        actor.get_latent(self.mirror.obs(obs))
+        theta = actor.explicit_pred.detach()
+        self._twin_hidden = actor.get_hidden_state()
+        actor.reset(hidden_state=own)
+        return theta
 
     def process_env_step(self, obs, rewards, dones, extras) -> None:
         level = extras.get("log", {}).get("Curriculum/terrain_levels")
         if level is not None:
             self._terrain_level = float(level)
         super().process_env_step(obs, rewards, dones, extras)
+        if self.mirror is not None:
+            # 正規化的統計量也要左右對稱
+            mirrored = self.mirror.obs(obs)
+            self.actor.update_normalization(mirrored)
+            self.critic.update_normalization(mirrored)
+            for h in self._twin_hidden:
+                h[..., dones == 1, :] = 0.0
 
     # ------------------------------------------------------------------ 更新
+    def _recurrent_inputs(self, batch) -> tuple[TensorDict, torch.Tensor, tuple[torch.Tensor, ...]]:
+        """(觀測, mask, hidden state)。開左右對稱時，軌跡那一維接上鏡像的那一份（原本的在前、鏡像在後）。"""
+        obs, masks, hidden = batch.observations, batch.masks, batch.hidden_states[0]
+        if self.mirror is None:
+            return obs, masks, hidden
+        mirrored = self.mirror.obs(obs)
+        mirrored[EXPLICIT_CACHE_KEY] = obs[MIRROR_CACHE_KEY]
+        obs = torch.cat([obs.select(*mirrored.keys()), mirrored], dim=1)
+        hidden = tuple(torch.cat([hidden[i], hidden[i + 2]], dim=1) for i in range(2))
+        return obs, torch.cat([masks, masks], dim=1), hidden
+
+    def _twice(self, x: torch.Tensor) -> torch.Tensor:
+        """鏡像樣本照抄原本的值（advantage、return、舊機率、舊 value）；沒開對稱就原樣回傳。"""
+        return x if self.mirror is None else torch.cat([x, x], dim=1)
+
     def update(self) -> dict[str, float]:
         loss_dict = self._update_policy()
         loss_dict.update(self._update_explicit())
@@ -135,6 +198,7 @@ class LoadPPO(PPO):
         mean_entropy = 0.0
         mean_bound_loss = 0.0
         mean_kl = 0.0
+        mean_mirror_gap = 0.0
 
         generator = self.storage.recurrent_mini_batch_generator(self.num_mini_batches, self.num_learning_epochs)
 
@@ -143,14 +207,25 @@ class LoadPPO(PPO):
                 with torch.no_grad():
                     batch.advantages = (batch.advantages - batch.advantages.mean()) / (batch.advantages.std() + 1e-8)
 
-            # 重新算 log prob / entropy
-            self.actor(
-                batch.observations, masks=batch.masks, hidden_state=batch.hidden_states[0], stochastic_output=True
-            )
-            actions_log_prob = self.actor.get_output_log_prob(batch.actions)
-            values = self.critic(batch.observations, masks=batch.masks, hidden_state=batch.hidden_states[1])
-            distribution_params = self.actor.output_distribution_params
-            entropy = self.actor.output_entropy
+            # 重新算 log prob / entropy（開左右對稱時，後半是鏡像樣本）
+            obs, masks, hidden = self._recurrent_inputs(batch)
+            num_envs = batch.actions.shape[1]
+            actions = batch.actions
+            if self.mirror is not None:
+                actions = torch.cat([actions, self.mirror.actions(actions)], dim=1)
+                for name in ("advantages", "returns", "values", "old_actions_log_prob"):
+                    setattr(batch, name, self._twice(getattr(batch, name)))
+            self.actor(obs, masks=masks, hidden_state=hidden, stochastic_output=True)
+            actions_log_prob = self.actor.get_output_log_prob(actions)
+            values = self.critic(obs, masks=masks, hidden_state=batch.hidden_states[1])
+            means = self.actor.output_mean
+            # KL（調學習率用）和 entropy 只看原本的樣本
+            distribution_params = tuple(p[:, :num_envs] for p in self.actor.output_distribution_params)
+            entropy = self.actor.output_entropy[:, :num_envs]
+            if self.mirror is not None:
+                with torch.no_grad():
+                    gap = self.mirror.actions(means[:, :num_envs]) - means[:, num_envs:]
+                    mean_mirror_gap += gap.abs().mean().item()
 
             # adaptive learning rate（只調 PPO 的 optimizer）
             if self.desired_kl is not None and self.schedule == "adaptive":
@@ -186,7 +261,7 @@ class LoadPPO(PPO):
 
             # action-bound：平均動作超過門檻的部分平方（LOAD 權重 1e-3）
             if self.action_bound is not None:
-                excess = (distribution_params[0].abs() - self.action_bound).clamp(min=0.0)
+                excess = (means.abs() - self.action_bound).clamp(min=0.0)
                 bound_loss = excess.pow(2).sum(dim=-1).mean()
                 loss = loss + self.action_bound_coef * bound_loss
                 mean_bound_loss += bound_loss.item()
@@ -209,6 +284,8 @@ class LoadPPO(PPO):
             "entropy": mean_entropy / num_updates,
             "kl": mean_kl / num_updates,
         }
+        if self.mirror is not None:
+            loss_dict["mirror_gap"] = mean_mirror_gap / num_updates  # 左右動作差多少（0 = 完全對稱）
         if self.action_bound is not None:
             loss_dict["action_bound"] = mean_bound_loss / num_updates
             # 取樣動作超出裁切範圍的比例（正常應接近 0）
@@ -221,8 +298,9 @@ class LoadPPO(PPO):
         mean_loss = 0.0
         errs, targets = [], []  # 第一個 epoch 的誤差（還沒被這批資料反覆訓練過，比較公平）
         for i, batch in enumerate(self.storage.recurrent_mini_batch_generator(self.num_mini_batches, self.num_learning_epochs)):
-            pred = actor.explicit_forward(batch.observations, batch.masks, batch.hidden_states[0])
-            target = actor.explicit_target(batch.observations, batch.masks).detach()
+            obs, masks, hidden = self._recurrent_inputs(batch)
+            pred = actor.explicit_forward(obs, masks, hidden)
+            target = actor.explicit_target(obs, masks).detach()
             err = pred - target
             loss = err.pow(2).mean()
             self.explicit_optimizer.zero_grad()
@@ -287,6 +365,9 @@ class LoadPPO(PPO):
 
     def load(self, loaded_dict: dict, load_cfg: dict | None, strict: bool) -> bool:
         it = super().load(loaded_dict, load_cfg, strict)
+        if load_cfg is None or load_cfg.get("optimizer"):
+            # 續訓時學習率也要接上；否則 adaptive schedule 會從設定檔的 1e-3 重新開始，把策略一次改太多
+            self.learning_rate = self.optimizer.param_groups[0]["lr"]
         if (load_cfg is None or load_cfg.get("optimizer")) and "explicit_optimizer_state_dict" in loaded_dict:
             self.explicit_optimizer.load_state_dict(loaded_dict["explicit_optimizer_state_dict"])
             self._set_explicit_lr(self.explicit_optimizer.param_groups[0]["lr"])

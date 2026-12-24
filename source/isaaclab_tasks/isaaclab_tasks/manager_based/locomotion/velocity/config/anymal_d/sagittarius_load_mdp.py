@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING
 
 import torch
 
+import isaaclab.envs.mdp as mdp
 import isaaclab.utils.math as math_utils
 from isaaclab.assets import Articulation, RigidObject
 from isaaclab.envs.mdp.commands.commands_cfg import UniformVelocityCommandCfg
@@ -50,6 +51,25 @@ T_FIXED, T_SLIDE, T_ROLL = 0, 1, 2
 JOINT_LOG_STEPS = 24  # 每幾個環境步更新一次「地形等級 × 質量」分布（= 每個 iteration 一次）
 
 
+GROUP_CYCLE = 20  # 交錯分組：每 20 個環境一輪（20% / 45% / 35% = 4 / 9 / 7）
+
+
+def assign_groups(ratios: Sequence[float], n: int, layout: str) -> torch.Tensor:
+    """每個環境屬於哪一組。
+    - "block"：連續區段（S1_v4、S2_v1 用的）。地形欄也是連續區段，所以某組只會碰到固定幾種地形。
+    - "interleave"：用 env_id % 20 交錯（規格 8-2 第 4 點），每種地形裡三組的比例都一樣。
+    """
+    r = torch.tensor(ratios, dtype=torch.float)
+    cum = torch.cumsum(r / r.sum(), 0)
+    if layout == "block":
+        idx, bounds = torch.arange(n), torch.round(cum * n)
+    elif layout == "interleave":
+        idx, bounds = torch.arange(n) % GROUP_CYCLE, torch.round(cum * GROUP_CYCLE)
+    else:
+        raise ValueError(f"group_layout 只能是 block / interleave，現在是 {layout}")
+    return (idx >= bounds[0]).long() + (idx >= bounds[1]).long()
+
+
 # ============================================================================ 負載排程
 class LoadSchedulerCommand(CommandTerm):
     """背上負載的排程器。command = [負載在籃子裡?]（不給策略看，只是讓其他元件讀狀態）。"""
@@ -64,11 +84,7 @@ class LoadSchedulerCommand(CommandTerm):
         n, dev = self.num_envs, self.device
 
         # ---- 固定分組（依環境編號）
-        r = torch.tensor(cfg.group_ratios, dtype=torch.float)
-        bounds = torch.round(torch.cumsum(r / r.sum(), 0) * n).long().tolist()
-        self.group = torch.full((n,), G3, dtype=torch.long, device=dev)
-        self.group[: bounds[0]] = G1
-        self.group[bounds[0] : bounds[1]] = G2
+        self.group = assign_groups(cfg.group_ratios, n, cfg.group_layout).to(dev)
 
         # ---- 每個環境的負載狀態
         self.load_type = torch.zeros(n, dtype=torch.long, device=dev)
@@ -492,6 +508,7 @@ class LoadSchedulerCommandCfg(CommandTermCfg):
     velocity_command_name: str = "base_velocity"
 
     group_ratios: tuple[float, float, float] = (0.20, 0.45, 0.35)  # G1 / G2 / G3（規格 3）
+    group_layout: str = "block"  # "block" 或 "interleave"（見 assign_groups）
     type_probs: tuple[float, float, float] = (1.0, 1.0, 1.0)  # 固定箱 / 低摩擦箱 / 圓筒（組內均勻）
     fixed_friction: float = 1.0  # 「固定箱子」：μ=1 > tan30°，上樓梯也不會滑（Isaac Lab 不能在執行中 weld）
     slide_friction_range: tuple[float, float] = (0.05, 0.5)  # 低摩擦箱（規格 4）
@@ -519,6 +536,11 @@ class LoadSchedulerCommandCfg(CommandTermCfg):
 
 
 # ============================================================================ 速度命令（零命令 + 錨點 + 命令距離）
+DIR_NAMES = ("fwd", "diag", "side", "back")  # 命令和身體正前方的夾角：< 15°、15–60°、60–120°、> 120°
+DIR_EDGES_DEG = (15.0, 60.0, 120.0)
+UPSTAIRS_TERRAIN, UPSTAIRS_MIN_LEVEL = "pyramid_stairs_inv", 6  # 「高樓梯」= 上樓地形、等級 ≥ 6（階高約 16–23 cm）
+
+
 class ZeroAwareVelocityCommand(UniformVelocityCommand):
     cfg: "ZeroAwareVelocityCommandCfg"
 
@@ -531,10 +553,34 @@ class ZeroAwareVelocityCommand(UniformVelocityCommand):
         # 課程用（規格 6 的 DistanceTracker）：命令距離 Σ‖c_xy‖dt、沿命令方向的前進量 Σmax(0, v·ĉ)dt
         self.cmd_dist = torch.zeros(n, device=dev)
         self.progress = torch.zeros(n, device=dev)
+        # 按命令方向分開記的 [命令距離, 前進量]（規格 8-2 第 5 點），只記錄、不影響課程
+        self.dir_edges = torch.deg2rad(torch.tensor(DIR_EDGES_DEG, device=dev))
+        self.dir_sums = torch.zeros(n, len(DIR_NAMES), 2, device=dev)
+        self.on_high_stairs = torch.zeros(n, dtype=torch.bool, device=dev)  # 這個 episode 是不是在高樓梯上
+        self.dir_ema = {k: torch.zeros(len(DIR_NAMES), 2, device=dev) for k in ("all", "stairs")}
+
+    def _log_directions(self, ids) -> dict[str, float]:
+        """把結束的 episode 併進移動平均，回傳各方向的「前進量 / 命令距離」。"""
+        a, sums, high, out = self.cfg.dir_metric_ema, self.dir_sums[ids], self.on_high_stairs[ids], {}
+        for key, part in (("all", sums), ("stairs", sums[high])):
+            if len(part) > 0:
+                self.dir_ema[key] = (1 - a) * self.dir_ema[key] + a * part.sum(0)
+            for name, (dist, prog) in zip(DIR_NAMES, self.dir_ema[key].tolist()):
+                if dist > 0:
+                    out[f"progress_{name}_{key}"] = prog / dist
+        self.dir_sums[ids] = 0.0
+        # 課程已經先更新過，這裡讀到的就是下一個 episode 的地形等級
+        load_term = self._env.command_manager.get_term(self.cfg.load_command_name)
+        levels = getattr(self._env.scene.terrain, "terrain_levels", None)
+        if levels is not None and UPSTAIRS_TERRAIN in load_term.terrain_names:
+            up = load_term.env_terrain[ids] == load_term.terrain_names.index(UPSTAIRS_TERRAIN)
+            self.on_high_stairs[ids] = up & (levels[ids] >= UPSTAIRS_MIN_LEVEL)
+        return out
 
     def reset(self, env_ids: Sequence[int] | None = None) -> dict[str, float]:
         extras = super().reset(env_ids)
         ids = slice(None) if env_ids is None else env_ids
+        extras.update(self._log_directions(ids))
         self.cmd_dist[ids] = 0.0
         self.progress[ids] = 0.0
         self._need_anchor[ids] = True
@@ -551,10 +597,20 @@ class ZeroAwareVelocityCommand(UniformVelocityCommand):
         along = (self.robot.data.root_lin_vel_w[:, :2] * cmd_w).sum(-1) / speed.clamp(min=1e-6)
         dt = self._env.step_dt * (self._env.episode_length_buf > 0)
         self.cmd_dist += speed * dt
-        self.progress += along.clamp(min=0.0) * (speed > 0) * dt
+        step = torch.stack([speed * dt, along.clamp(min=0.0) * (speed > 0) * dt], dim=-1)
+        self.progress += step[:, 1]
+        angle = torch.atan2(self.vel_command_b[:, 1], self.vel_command_b[:, 0]).abs()
+        self.dir_sums[torch.arange(self.num_envs, device=self.device), torch.bucketize(angle, self.dir_edges)] += step
 
     def _resample_command(self, env_ids: Sequence[int]):
         super()._resample_command(env_ids)
+        # 一部分改成「純往前」：vy = 0，vx 在 [零命令門檻, vx 上限] 均勻抽；轉向維持原設定
+        if self.cfg.forward_only_prob > 0.0:
+            env_ids = torch.as_tensor(env_ids, device=self.device, dtype=torch.long)
+            fwd = env_ids[torch.rand(len(env_ids), device=self.device) < self.cfg.forward_only_prob]
+            vx = torch.empty(len(fwd), device=self.device)
+            self.vel_command_b[fwd, 0] = vx.uniform_(self.cfg.zero_threshold, self.cfg.ranges.lin_vel_x[1])
+            self.vel_command_b[fwd, 1] = 0.0
         # 各組不同的零命令機率（取代 rel_standing_envs）
         load_term = self._env.command_manager.get_term(self.cfg.load_command_name)
         probs = torch.tensor(self.cfg.standing_prob_per_group, device=self.device)[load_term.group[env_ids]]
@@ -584,6 +640,8 @@ class ZeroAwareVelocityCommandCfg(UniformVelocityCommandCfg):
     load_command_name: str = "load"
     standing_prob_per_group: tuple[float, float, float] = (0.125, 0.175, 0.50)  # G1 10–15%、G2 15–20%、G3 50%
     zero_threshold: float = 0.1
+    forward_only_prob: float = 0.0  # 每次重抽時，改抽「純往前」命令的機率（規格 8-2 第 1 點）
+    dir_metric_ema: float = 0.02
 
 
 # ============================================================================ 觀測
@@ -620,6 +678,19 @@ def feet_pos_b(env: ManagerBasedRLEnv, asset_cfg: SceneEntityCfg):
     p = asset.data.body_pos_w[:, asset_cfg.body_ids] - asset.data.root_pos_w[:, None]
     q = asset.data.root_quat_w[:, None].expand(-1, p.shape[1], -1)
     return math_utils.quat_apply_inverse(q.reshape(-1, 4), p.reshape(-1, 3)).view(env.num_envs, -1)
+
+
+# ============================================================================ 獎勵（8-2 第 2 點：粗 + 細兩個核）
+def track_lin_vel_xy_dual(env: ManagerBasedRLEnv, command_name: str, std_coarse: float = 0.5, std_fine: float = 0.25):
+    """0.5·exp(−e²/粗²) + 0.5·exp(−e²/細²)：粗核讓早期學得動，細核讓「慢慢走」和「站著」分得出來。"""
+    return 0.5 * (mdp.track_lin_vel_xy_exp(env, std_coarse, command_name)
+                  + mdp.track_lin_vel_xy_exp(env, std_fine, command_name))
+
+
+def track_ang_vel_z_dual(env: ManagerBasedRLEnv, command_name: str, std_coarse: float = 0.5, std_fine: float = 0.25):
+    """同上，轉向角速度。"""
+    return 0.5 * (mdp.track_ang_vel_z_exp(env, std_coarse, command_name)
+                  + mdp.track_ang_vel_z_exp(env, std_fine, command_name))
 
 
 # ============================================================================ 獎勵（7-2 零命令站好：只在命令 = 0 時啟動）

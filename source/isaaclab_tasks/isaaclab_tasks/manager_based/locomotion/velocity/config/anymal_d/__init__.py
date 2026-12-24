@@ -112,7 +112,9 @@ gym.register(
 
 # ===== Sagittarius 背上負載：PPO + LOAD 式架構（第一版，TRAINING_SPEC.md）=====
 # S1 = 站好 + 姿態；S2 = + 負載速度、機身加速度；S3 = + 撞護欄（規格 7-5 的三個步驟）
+# S2 用自己的 agent 設定（估測器學習率上限 1e-3）
 for _stage in ("S1", "S2", "S3"):
+    _runner = "SagittariusLoadS2PPORunnerCfg" if _stage == "S2" else "SagittariusLoadPPORunnerCfg"
     for _suffix, _cfg in (("", ""), ("-Play", "_PLAY")):
         gym.register(
             id=f"Isaac-Velocity-Rough-Sagittarius-LOAD-{_stage}{_suffix}-v0",
@@ -120,6 +122,25 @@ for _stage in ("S1", "S2", "S3"):
             disable_env_checker=True,
             kwargs={
                 "env_cfg_entry_point": f"{__name__}.sagittarius_load_env_cfg:SagittariusLoad{_stage}EnvCfg{_cfg}",
-                "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_load_cfg:SagittariusLoadPPORunnerCfg",
+                "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_load_cfg:{_runner}",
+            },
+        )
+
+# ===== 規格 8-2 的修正版（命令分布、兩個核、交錯分組；S1fix–S3fix 另外開左右對稱）=====
+# S2probe = 從 S2 存檔接著練的短測試（不開左右對稱）；S1fix → S2fix → S3fix = 從頭訓練的正式版
+for _name, _env_cfg, _runner in (
+    ("S2probe", "SagittariusLoadS2FixEnvCfg", "SagittariusLoadProbePPORunnerCfg"),
+    ("S1fix", "SagittariusLoadS1FixEnvCfg", "SagittariusLoadS1FixPPORunnerCfg"),
+    ("S2fix", "SagittariusLoadS2FixEnvCfg", "SagittariusLoadS2FixPPORunnerCfg"),
+    ("S3fix", "SagittariusLoadS3FixEnvCfg", "SagittariusLoadS2FixPPORunnerCfg"),
+):
+    for _suffix, _cfg in (("", ""), ("-Play", "_PLAY")):
+        gym.register(
+            id=f"Isaac-Velocity-Rough-Sagittarius-LOAD-{_name}{_suffix}-v0",
+            entry_point="isaaclab.envs:ManagerBasedRLEnv",
+            disable_env_checker=True,
+            kwargs={
+                "env_cfg_entry_point": f"{__name__}.sagittarius_load_env_cfg:{_env_cfg}{_cfg}",
+                "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_load_cfg:{_runner}",
             },
         )

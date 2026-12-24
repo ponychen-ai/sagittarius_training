@@ -49,6 +49,8 @@ class RslRlLoadPpoAlgorithmCfg(RslRlPpoAlgorithmCfg):
     max_action_std: float = 1.0
     action_bound: float = ACTION_CLIP  # 平均動作超過這個值的部分平方懲罰
     action_bound_coef: float = 1.0e-3
+    # 左右對稱（規格 8-2 第 3 點）：每個 minibatch 加一份鏡像樣本，鏡像樣本用自己的 GRU hidden state
+    mirror_augmentation: bool = False
     # 自動警報並停止（規格 8-1 第 5 點）
     guard_cfg: dict = {"lr_floor_iters": 200, "surrogate_pos_iters": 100, "terrain_drop_ratio": 0.3}
 
@@ -94,3 +96,41 @@ class SagittariusLoadPPORunnerCfg(RslRlOnPolicyRunnerCfg):
         desired_kl=0.01,
         max_grad_norm=1.0,
     )
+
+
+@configclass
+class SagittariusLoadS2PPORunnerCfg(SagittariusLoadPPORunnerCfg):
+    """S2：從 S1 最後的存檔接著訓練（--resume）。和 S1 只差估測器學習率上限 1e-4 → 1e-3；
+    實際學習率仍由「估測器造成的 KL」自動調整，KL 太大就會自己降下來。"""
+
+    def __post_init__(self):
+        self.max_iterations = 5000  # 續訓時是「再跑幾輪」，不是總輪數；先看 3000–5000 輪的掉出率
+        self.algorithm.explicit_lr_range = [1.0e-6, 1.0e-3]
+
+
+# ===== 規格 8-2 的修正版 =====
+@configclass
+class SagittariusLoadProbePPORunnerCfg(SagittariusLoadS2PPORunnerCfg):
+    """短測試：從 S2 最後存檔接著練，只看正面會不會爬樓梯。不開左右對稱
+    （S2 本身左右差很多，突然混進鏡像資料容易不穩）。"""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.max_iterations = 2000
+
+
+@configclass
+class SagittariusLoadS1FixPPORunnerCfg(SagittariusLoadPPORunnerCfg):
+    """正式版 S1：從頭訓練，開左右對稱（鏡像資料增強，LoadPPO 的 GRU 版）。"""
+
+    def __post_init__(self):
+        self.algorithm.mirror_augmentation = True
+
+
+@configclass
+class SagittariusLoadS2FixPPORunnerCfg(SagittariusLoadS2PPORunnerCfg):
+    """正式版 S2 / S3：從同樣開了左右對稱的前一階段接著練。"""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.algorithm.mirror_augmentation = True

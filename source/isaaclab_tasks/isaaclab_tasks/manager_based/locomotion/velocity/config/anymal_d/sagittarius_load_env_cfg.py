@@ -182,6 +182,42 @@ class SagittariusLoadS3EnvCfg(SagittariusLoadS2EnvCfg):
                                              params={"velocity_weighted": True})
 
 
+def _apply_fix(cfg):
+    """規格 8-2 的修正（S1/S2 只會斜著爬樓梯）。獨立成函式，三個階段共用；原本的 S1/S2/S3 不受影響。"""
+    # 1. 命令：側向縮小、少倒退，另外 25% 抽純往前
+    c = cfg.commands.base_velocity
+    c.ranges = c.ranges.replace(lin_vel_x=(-0.6, 1.0), lin_vel_y=(-0.4, 0.4))
+    c.forward_only_prob = 0.25
+    # 2. 速度追蹤：粗 + 細兩個核，總權重不變（1.0 / 0.5）
+    cfg.rewards.track_lin_vel_xy_exp = RewTerm(
+        func=lmdp.track_lin_vel_xy_dual, weight=1.0, params={"command_name": "base_velocity"})
+    cfg.rewards.track_ang_vel_z_exp = RewTerm(
+        func=lmdp.track_ang_vel_z_dual, weight=0.5, params={"command_name": "base_velocity"})
+    # 4. 分組不和地形綁在一起
+    cfg.commands.load.group_layout = "interleave"
+
+
+@configclass
+class SagittariusLoadS1FixEnvCfg(SagittariusLoadS1EnvCfg):
+    def __post_init__(self):
+        super().__post_init__()
+        _apply_fix(self)
+
+
+@configclass
+class SagittariusLoadS2FixEnvCfg(SagittariusLoadS2EnvCfg):
+    def __post_init__(self):
+        super().__post_init__()
+        _apply_fix(self)
+
+
+@configclass
+class SagittariusLoadS3FixEnvCfg(SagittariusLoadS3EnvCfg):
+    def __post_init__(self):
+        super().__post_init__()
+        _apply_fix(self)
+
+
 def _to_play(cfg):
     cfg.scene.num_envs = 50
     cfg.scene.terrain.max_init_terrain_level = None
@@ -212,6 +248,27 @@ class SagittariusLoadS2EnvCfg_PLAY(SagittariusLoadS2EnvCfg):
 
 @configclass
 class SagittariusLoadS3EnvCfg_PLAY(SagittariusLoadS3EnvCfg):
+    def __post_init__(self):
+        super().__post_init__()
+        _to_play(self)
+
+
+@configclass
+class SagittariusLoadS1FixEnvCfg_PLAY(SagittariusLoadS1FixEnvCfg):
+    def __post_init__(self):
+        super().__post_init__()
+        _to_play(self)
+
+
+@configclass
+class SagittariusLoadS2FixEnvCfg_PLAY(SagittariusLoadS2FixEnvCfg):
+    def __post_init__(self):
+        super().__post_init__()
+        _to_play(self)
+
+
+@configclass
+class SagittariusLoadS3FixEnvCfg_PLAY(SagittariusLoadS3FixEnvCfg):
     def __post_init__(self):
         super().__post_init__()
         _to_play(self)
