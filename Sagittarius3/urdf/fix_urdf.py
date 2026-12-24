@@ -120,10 +120,10 @@ MIRROR = {"SH_Roll", "SH_Yaw"}
 for j, (lo, hi) in ARM_L.items():
     LIMITS[f"L_{j}_joint"] = (lo * D, hi * D)
     LIMITS[f"R_{j}_joint"] = ((-hi * D, -lo * D) if j in MIRROR else (lo * D, hi * D))
-# ★ 手腕馬達型號還沒確認，effort/velocity 先用 X2-7 的值
+# 手腕 roll 的 effort (N·m) / velocity (rad/s)：gripper 與 force_sensor 兩版相同（2026-12-24 由 7 / 18.64 改為 34 / 11.62）
 EFFORT_VEL = {}
 for side in ("L", "R"):
-    EFFORT_VEL[f"{side}_WR_Roll_joint"] = (7.0, 18.64)
+    EFFORT_VEL[f"{side}_WR_Roll_joint"] = (34.0, 11.62)
 
 # ---------- 3. legs 版本要鎖死的上半身關節 ----------
 UPPER_JOINTS = ["Waist_Yaw_joint", "Waist_Pitch_joint", "Head_Yaw_joint", "Head_Pitch_joint"] + [
