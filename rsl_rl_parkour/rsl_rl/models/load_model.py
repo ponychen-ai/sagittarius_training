@@ -8,6 +8,7 @@
 
 - 兩個 GRU 不共享參數，也不共享 hidden state。hidden state 用 tuple (h_dyn, h_exp) 存，
   RolloutStorage 會把它當成「LSTM 的 (h, c)」一樣切 minibatch，所以兩個 GRU 的 hidden 維度要相同。
+- PPO 更新時 θ̂ 不重算，用 rollout 當下存在觀測裡的值（key = EXPLICIT_CACHE_KEY，規格 8-1）。
 - θ̂ 預測的是「正規化後」的標籤（每一維各自用 running mean / std 正規化），送進 actor 前 detach。
 - GRU 本身就有記憶，所以輸入只用「當下」的本體觀測，不另外疊歷史幀。
 """
@@ -21,6 +22,9 @@ from tensordict import TensorDict
 from rsl_rl.models.mlp_model import MLPModel
 from rsl_rl.modules import MLP, RNN, EmpiricalNormalization, HiddenState
 from rsl_rl.utils import unpad_trajectories
+
+# rollout 當下的 θ̂ 存在 storage.observations 的這個 key（由 LoadPPO 寫入）
+EXPLICIT_CACHE_KEY = "explicit_theta"
 
 
 class LoadActorModel(MLPModel):
@@ -50,6 +54,8 @@ class LoadActorModel(MLPModel):
         terrain_latent_dim: int = 32,
         terrain_mlp_hidden: tuple[int, ...] | list[int] = (128, 64),
         explicit_names: list[str] | None = None,
+        explicit_mean: list[float] | None = None,
+        explicit_std: list[float] | None = None,
     ) -> None:
         # 各輸入的群組與維度（要在 super().__init__ 之前算好，因為它會呼叫 _get_latent_dim）
         self.rnn_groups, self.rnn_obs_dim = self._dim_of(obs, obs_groups, rnn_obs_set)
@@ -71,6 +77,15 @@ class LoadActorModel(MLPModel):
             self.terrain_normalizer = nn.Identity()
         # 標籤一定要正規化（每一維量級差很多：質量是 kg，慣量是 0.01 kg·m²）；eps 給小一點
         self.target_normalizer = EmpiricalNormalization(self.explicit_dim, eps=1e-4)
+        # 有給固定常數（開訓前抽樣算好）→ 直接用，訓練中不再更新
+        self.fixed_target_norm = explicit_mean is not None and explicit_std is not None
+        if self.fixed_target_norm:
+            if len(explicit_mean) != self.explicit_dim or len(explicit_std) != self.explicit_dim:
+                raise ValueError("explicit_mean / explicit_std 的長度要等於標籤維度")
+            std = torch.tensor(explicit_std, dtype=torch.float)
+            self.target_normalizer._mean.copy_(torch.tensor(explicit_mean, dtype=torch.float))
+            self.target_normalizer._std.copy_(std)
+            self.target_normalizer._var.copy_(std**2)
 
         # 隱式分支（PPO 梯度）
         self.rnn_dyn = RNN(self.rnn_obs_dim, rnn_hidden_dim, 1, rnn_type)
@@ -82,7 +97,7 @@ class LoadActorModel(MLPModel):
         self.terrain_encoder = MLP(self.terrain_obs_dim, terrain_latent_dim, terrain_mlp_hidden, activation)
 
         self.explicit_names = explicit_names or [f"dim{i}" for i in range(self.explicit_dim)]
-        # 最近一次 forward 的顯式預測（正規化空間，帶梯度），LoadPPO 用它算監督損失
+        # 最近一次 forward 用的 θ̂（正規化空間），LoadPPO 在 rollout 時把它存起來
         self.explicit_pred: torch.Tensor | None = None
 
     # ------------------------------------------------------------------ 前向
@@ -91,19 +106,38 @@ class LoadActorModel(MLPModel):
     ) -> torch.Tensor:
         batch_mode = masks is not None
         h_dyn, h_exp = (None, None) if hidden_state is None else (hidden_state[0], hidden_state[1])
+        flat_obs = unpad_trajectories(obs, masks) if batch_mode else obs  # 非遞迴的部分要先去掉填充
 
         # GRU 吃「填充過」的序列（batch mode）或單步（rollout）；輸出已經去掉填充
         rnn_in = self.rnn_normalizer(self._cat(obs, self.rnn_groups))
         z_dyn = self.dyn_head(self.rnn_dyn(rnn_in, masks, h_dyn).squeeze(0))
-        theta = self.exp_head(self.rnn_exp(rnn_in, masks, h_exp).squeeze(0))
+        if batch_mode and EXPLICIT_CACHE_KEY in flat_obs.keys():
+            theta = flat_obs[EXPLICIT_CACHE_KEY]  # PPO 更新：θ̂ 當成固定的觀測
+        else:
+            theta = self.exp_head(self.rnn_exp(rnn_in, masks, h_exp).squeeze(0))
         self.explicit_pred = theta
 
-        # 非遞迴的部分要先去掉填充
-        flat_obs = unpad_trajectories(obs, masks) if batch_mode else obs
         x = self.obs_normalizer(self._cat(flat_obs, self.obs_groups))
         z_ter = self.terrain_encoder(self.terrain_normalizer(self._cat(flat_obs, self.terrain_groups)))
 
         return torch.cat([x, z_dyn, theta.detach(), z_ter], dim=-1)
+
+    def explicit_forward(self, obs: TensorDict, masks: torch.Tensor, hidden_state: HiddenState) -> torch.Tensor:
+        """只跑顯式分支（batch mode，帶梯度），給 LoadPPO 訓練估測器用。"""
+        rnn_in = self.rnn_normalizer(self._cat(obs, self.rnn_groups))
+        return self.exp_head(self.rnn_exp(rnn_in, masks, hidden_state[1]).squeeze(0))
+
+    def kl_from_theta_change(
+        self, obs: TensorDict, masks: torch.Tensor, hidden_state: HiddenState, theta_new: torch.Tensor
+    ) -> torch.Tensor:
+        """只把 θ̂ 從 rollout 的值換成 theta_new、其他都不變時，動作分布的 KL（每個樣本一個值）。"""
+        latent = self.get_latent(obs, masks, hidden_state)
+        self.distribution.update(self.mlp(latent))
+        old_params = self.distribution.params
+        i = self.obs_dim + self.dyn_latent_dim  # latent 排列：[觀測, z_Dyn, θ̂, z_Ter]
+        latent = torch.cat([latent[..., :i], theta_new, latent[..., i + self.explicit_dim :]], dim=-1)
+        self.distribution.update(self.mlp(latent))
+        return self.distribution.kl_divergence(old_params, self.distribution.params)
 
     def explicit_target(self, obs: TensorDict, masks: torch.Tensor | None = None) -> torch.Tensor:
         """正規化後的顯式標籤（和 explicit_pred 對齊；不更新統計量）。"""
@@ -130,7 +164,8 @@ class LoadActorModel(MLPModel):
             self.obs_normalizer.update(self._cat(obs, self.obs_groups))  # type: ignore
             self.rnn_normalizer.update(self._cat(obs, self.rnn_groups))  # type: ignore
             self.terrain_normalizer.update(self._cat(obs, self.terrain_groups))  # type: ignore
-        self.target_normalizer.update(self._cat(obs, self.target_groups))
+        if not self.fixed_target_norm:
+            self.target_normalizer.update(self._cat(obs, self.target_groups))
 
     # ------------------------------------------------------------------ hidden state
     def reset(self, dones: torch.Tensor | None = None, hidden_state: HiddenState = None) -> None:

@@ -135,11 +135,37 @@ class OnPolicyRunner:
             # Save model
             if self.logger.writer is not None and it % self.cfg["save_interval"] == 0:
                 self.save(os.path.join(self.logger.log_dir, f"model_{it}.pt"))  # type: ignore
+                self._log_heatmaps(extras.get("heatmaps", {}), it)
+
+            # 崩潰警報（LoadPPO 的 CollapseGuard）：停止訓練，下面會存最後一個模型
+            stop_reason = getattr(self.alg, "stop_reason", None)
+            if stop_reason:
+                msg = f"[崩潰警報] 第 {it} 輪自動停止：{stop_reason}"
+                print("\n" + "!" * 80 + f"\n{msg}\n" + "!" * 80, flush=True)
+                if self.logger.log_dir is not None:
+                    with open(os.path.join(self.logger.log_dir, "ALARM.txt"), "w") as f:
+                        f.write(msg + "\n")
+                break
 
         # Save the final model after training and stop the logging writer
         if self.logger.writer is not None:
             self.save(os.path.join(self.logger.log_dir, f"model_{self.current_learning_iteration}.pt"))  # type: ignore
             self.logger.stop_logging_writer()
+
+    def _log_heatmaps(self, heatmaps: dict, it: int) -> None:
+        """把環境放在 extras["heatmaps"] 的 2D 直方圖畫到 tensorboard（IMAGES 分頁）。"""
+        if not heatmaps:
+            return
+        from matplotlib.figure import Figure
+
+        for name, (hist, xlabel, ylabel) in heatmaps.items():
+            fig = Figure(figsize=(6, 5))
+            ax = fig.add_subplot()
+            im = ax.imshow(hist.cpu().numpy(), origin="lower", aspect="auto", cmap="viridis",
+                           extent=(0, hist.shape[1], -0.5, hist.shape[0] - 0.5))
+            ax.set(xlabel=xlabel, ylabel=ylabel, title=f"iteration {it}")
+            fig.colorbar(im, label="environments")
+            self.logger.writer.add_figure(name, fig, it)
 
     def save(self, path: str, infos: dict | None = None) -> None:
         """Save the models and training state to a given path and upload them if external logging is used."""

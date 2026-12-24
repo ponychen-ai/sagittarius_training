@@ -12,9 +12,11 @@ obs_groups（rsl_rl 的「觀測集合」→ 環境的觀測群組）：
 from isaaclab.utils import configclass
 from isaaclab_rl.rsl_rl import RslRlMLPModelCfg, RslRlOnPolicyRunnerCfg, RslRlPpoAlgorithmCfg
 
-from ..sagittarius_load_math import LABEL_NAMES
+from ..sagittarius_load_math import LABEL_NAMES, LABEL_NORM
 
-LABEL_TYPE = "log_cholesky"  # 要改成 "simple" 時，env cfg 的 LABEL_TYPE 也要一起改
+LABEL_TYPE = "simple"  # 規格 1：第一版用簡單版；要換時 env cfg 的 LABEL_TYPE 也要一起改
+# S1_v2 的 300–1000 輪存檔，原始動作 99.9 百分位最大 6.24，× 1.5 ≈ 9.4 → 取 10（部署時也要同樣裁切）
+ACTION_CLIP = 10.0
 
 
 @configclass
@@ -31,20 +33,32 @@ class RslRlLoadActorCfg(RslRlMLPModelCfg):
     terrain_latent_dim: int = 32  # 之後學生地形 latent 要同維度（改版 B 直接複製 actor）
     terrain_mlp_hidden: list[int] = [128, 64]
     explicit_names: list[str] = LABEL_NAMES[LABEL_TYPE]
+    # 標籤 z-score 的固定常數（開訓前抽樣算好）；沒有常數的標籤種類給 None → 邊訓練邊統計
+    explicit_mean: list[float] | None = LABEL_NORM.get(LABEL_TYPE, (None, None))[0]
+    explicit_std: list[float] | None = LABEL_NORM.get(LABEL_TYPE, (None, None))[1]
 
 
 @configclass
 class RslRlLoadPpoAlgorithmCfg(RslRlPpoAlgorithmCfg):
     class_name: str = "LoadPPO"
-    explicit_loss_coef: float = 1.0  # LOAD：unit weight
-    explicit_learning_rate: float = 1.0e-3
+    # 估測器（規格 8-1 第 2 點）：PPO 更新完才更新，lr 依「估測器造成的 KL」自動調整
+    explicit_learning_rate: float = 1.0e-4
+    explicit_lr_range: list[float] = [1.0e-6, 1.0e-4]
+    explicit_kl_range: list[float] = [0.001, 0.005]  # > 上限 → lr ÷ 1.5；< 下限 → lr × 1.5
+    # 動作保護（規格 8-1 第 4 點）
+    max_action_std: float = 1.0
+    action_bound: float = ACTION_CLIP  # 平均動作超過這個值的部分平方懲罰
+    action_bound_coef: float = 1.0e-3
+    # 自動警報並停止（規格 8-1 第 5 點）
+    guard_cfg: dict = {"lr_floor_iters": 200, "surrogate_pos_iters": 100, "terrain_drop_ratio": 0.3}
 
 
 @configclass
 class SagittariusLoadPPORunnerCfg(RslRlOnPolicyRunnerCfg):
     num_steps_per_env = 24
     max_iterations = 20000  # 規格：先抓 15,000–20,000，看三條曲線平了再停
-    save_interval = 100
+    save_interval = 50  # 規格 8
+    clip_actions = ACTION_CLIP
     experiment_name = "sagittarius_load_v1"
 
     obs_groups = {

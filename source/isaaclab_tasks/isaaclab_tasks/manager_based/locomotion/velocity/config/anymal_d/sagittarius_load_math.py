@@ -2,7 +2,7 @@
 sagittarius_load_math.py — 背上負載環境用到的純數學（只依賴 torch，可以離線單元測試）
 
 1. 慣性參數標籤（TRAINING_SPEC.md 1：θ̂ 的標籤）
-   「機身 + 負載」相對「名目機身」的慣性參數差，全部在機身（base_link）座標：
+   「機身 + 籃子 + 負載」相對「名目（機身 + 空籃子）」的慣性參數差，全部在機身（base_link）座標：
    - simple：[Δm, Δc(3), ΔI 對角(3), ΔI 非對角 xy/yz/xz]（I 對整體質心）
    - log_cholesky：LOAD Sec. III-C 的 10 維 [½·log m, 3 對角, 3 非對角, 3 維質心項]，取兩者之差
 2. 負載在籃子座標的「半寬」（旋轉後的外接盒），用來量離護欄多遠
@@ -16,6 +16,14 @@ import torch
 LABEL_NAMES = {
     "simple": ["dm", "dcx", "dcy", "dcz", "dIxx", "dIyy", "dIzz", "dIxy", "dIyz", "dIxz"],
     "log_cholesky": ["d_half_log_m", "d_d1", "d_d2", "d_d3", "d_s12", "d_s23", "d_s13", "d_t1", "d_t2", "d_t3"],
+}
+
+# 標籤 z-score 的固定常數 (平均, 標準差)：Sagittarius3/compute_label_norm.py 抽 20 萬組算出（規格 1）
+LABEL_NORM = {
+    "simple": (
+        [3.43784, -0.0439, 0.00018, 0.01929, 0.0692, 0.12283, 0.09048, 0.00041, -0.00033, 0.0422],
+        [4.4053, 0.06382, 0.04889, 0.03, 0.07946, 0.16638, 0.16118, 0.03787, 0.0312, 0.0577],
+    ),
 }
 
 

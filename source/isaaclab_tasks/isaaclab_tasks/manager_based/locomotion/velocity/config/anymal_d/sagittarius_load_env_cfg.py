@@ -31,7 +31,7 @@ from . import sagittarius_load_mdp as lmdp
 from .sagittarius_cfg import SAGITTARIUS_LEGS_BASKET_CFG
 from .sagittarius_env_cfg import FEET, SagittariusAlarmEnvCfg
 
-LABEL_TYPE = "log_cholesky"  # 和 agents/rsl_rl_load_cfg.py 的 LABEL_TYPE 一致
+LABEL_TYPE = "simple"  # 和 agents/rsl_rl_load_cfg.py 的 LABEL_TYPE 一致
 
 
 def _load_object_cfg(prim_name: str, spawn) -> RigidObjectCfg:
@@ -150,6 +150,8 @@ class SagittariusLoadS1EnvCfg(SagittariusAlarmEnvCfg):
 
         # ---------------- 獎勵 7-1（沿用）、7-4、7-2
         self.rewards.flat_orientation_l2.weight = -1.0
+        # 跌倒 / 負載掉出（非 time_out 的終止）懲罰，規格 6、7-1、7-3：−200
+        self.rewards.termination_penalty = RewTerm(func=mdp.is_terminated, weight=-200.0)
         self.rewards.stand_still_vel_exp = RewTerm(func=lmdp.stand_still_vel_exp, weight=1.0)
         self.rewards.stand_still_anchor = RewTerm(func=lmdp.stand_still_anchor, weight=-1.0)
         self.rewards.stand_still_feet_air = RewTerm(
@@ -171,13 +173,13 @@ class SagittariusLoadS2EnvCfg(SagittariusLoadS1EnvCfg):
 
 @configclass
 class SagittariusLoadS3EnvCfg(SagittariusLoadS2EnvCfg):
-    """第三階段：+ 撞護欄。目前照 TRAINING_SPEC.md（−25、每次記 1）。
-    training-spec.md 的新版是 −10、依撞擊速度加權 → weight=-10.0、params={"velocity_weighted": True}。"""
+    """第三階段：+ 撞護欄（−10，依撞擊速度加權，規格 7-3）。
+    開這階段之前先看 S1/S2 的 Metrics/load/rail_*（地形 × 負載種類），確認這項約占追蹤獎勵的 5–20%。"""
 
     def __post_init__(self):
         super().__post_init__()
-        self.rewards.guardrail_hit = RewTerm(func=lmdp.guardrail_hit, weight=-25.0,
-                                             params={"velocity_weighted": False})
+        self.rewards.guardrail_hit = RewTerm(func=lmdp.guardrail_hit, weight=-10.0,
+                                             params={"velocity_weighted": True})
 
 
 def _to_play(cfg):

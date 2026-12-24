@@ -7,7 +7,7 @@ sagittarius_load_mdp.py — 第一版背上負載訓練的 MDP 元件（照 TRAI
   沒用到的負載停在地底、負載等級（質量課程）、撞護欄事件、按組記錄的指標。
   放在 command manager 是因為它每一步都會在「reset 之後、算 observation 之前」被呼叫。
 - ZeroAwareVelocityCommand（名字 "base_velocity"）：
-  各組不同的零命令機率、|v| < 0.1 設成 0、零命令錨點、地形課程用的「命令積分距離」。
+  各組不同的零命令機率、|v| < 0.1 設成 0、零命令錨點、課程用的「命令距離」與「沿命令方向的前進量」。
 - 觀測：慣性參數標籤（顯式估測器的監督目標）、critic 用的負載真值、腳的位置。
 - 獎勵（7-2、7-3）、終止 load_out、課程 terrain_levels_cmd / load_mass_curriculum。
 
@@ -47,6 +47,7 @@ GROUP_NAMES = ("G1", "G2", "G3")
 G1, G2, G3 = 0, 1, 2  # 無負載 / 一開始就有 / 途中出現
 TYPE_NAMES = ("fixed", "slide", "roll")
 T_FIXED, T_SLIDE, T_ROLL = 0, 1, 2
+JOINT_LOG_STEPS = 24  # 每幾個環境步更新一次「地形等級 × 質量」分布（= 每個 iteration 一次）
 
 
 # ============================================================================ 負載排程
@@ -77,6 +78,7 @@ class LoadSchedulerCommand(CommandTerm):
         self.ever_present = torch.zeros(n, dtype=torch.bool, device=dev)
         self.appear_step = torch.full((n,), -1, dtype=torch.long, device=dev)  # G3：第幾步出現
         self.level = torch.zeros(n, dtype=torch.long, device=dev)  # 負載質量課程等級
+        self.load_steps = torch.zeros(n, dtype=torch.long, device=dev)  # 這個 episode 負載在籃子裡幾步
         self._presence = torch.zeros(n, 1, device=dev)
 
         # ---- 撞護欄
@@ -85,6 +87,10 @@ class LoadSchedulerCommand(CommandTerm):
         self.guard_weighted_step = torch.zeros(n, device=dev)  # 這一步的速度加權事件和
         self.ep_guard_hits = torch.zeros(n, device=dev)
         self.ep_guard_weighted = torch.zeros(n, device=dev)
+        self.ep_guard_vn_sum = torch.zeros(n, device=dev)  # 撞擊瞬間法向速度的總和（算平均 v_n）
+        # 按「地形 × 負載種類」記錄（規格 7-5 第 3 步：加撞護欄獎勵之前先只記錄）
+        self.terrain_names, self.env_terrain = self._terrain_of_envs()
+        self.rail_ema = torch.full((len(self.terrain_names) * len(TYPE_NAMES), 3), float("nan"), device=dev)
 
         # ---- 零命令統計（每個 episode）
         self.ep_zero_time = torch.zeros(n, device=dev)
@@ -96,6 +102,15 @@ class LoadSchedulerCommand(CommandTerm):
         self.m_nom = self.robot.data.default_mass[:, self.base_id].to(dev).float()
         self.c_nom = self.robot.root_physx_view.get_coms()[:, self.base_id, :3].to(dev).float()
         self.I_nom = self.robot.data.default_inertia[:, self.base_id].to(dev).float().view(n, 3, 3)
+        # 規格 1：名目 = 機身 + 空籃子（籃子是另一個 link，不隨機化；座標平移到機身座標）
+        self.basket_id = self.robot.find_bodies(cfg.basket_body_name)[0][0]
+        self.m_bk = self.robot.data.default_mass[:, self.basket_id].to(dev).float()
+        self.c_bk = self.robot.root_physx_view.get_coms()[:, self.basket_id, :3].to(dev).float()
+        self.c_bk = self.c_bk + torch.tensor(BASKET_POS_B, device=dev)
+        self.I_bk = self.robot.data.default_inertia[:, self.basket_id].to(dev).float().view(n, 3, 3)
+        self.m_nom, self.c_nom, self.I_nom = lm.combine_bodies(
+            self.m_nom, self.c_nom, self.I_nom, self.m_bk, self.c_bk, self.I_bk
+        )
         self.m_base = self.c_base = self.I_base = None  # 隨機化之後的值，第一次 reset 時快取
 
         # ---- 摩擦係數的 bucket（PhysX 材質數有上限，不能每次都用新的值）
@@ -113,6 +128,9 @@ class LoadSchedulerCommand(CommandTerm):
 
         # ---- 按組的指標（指數移動平均，每結束一個 episode 更新一次）
         self.ema: dict[str, torch.Tensor] = {}
+        # 課程監看：最近 4096 個 episode 的前進比例（全部 / 近平地），以及地形等級 × 質量的聯合分布
+        self.progress_buf = {"all": torch.empty(0, device=dev), "flat": torch.empty(0, device=dev)}
+        self.joint_share: dict[str, float] = {}
 
     # ------------------------------------------------------------------ 介面
     @property
@@ -164,6 +182,17 @@ class LoadSchedulerCommand(CommandTerm):
 
         extras = super().reset(env_ids)  # 會呼叫 _resample → _resample_command
         extras.update({k: v.item() for k, v in self.ema.items()})
+        for name, buf in self.progress_buf.items():
+            if len(buf) > 0:
+                q = torch.quantile(buf, torch.tensor([0.25, 0.5, 0.75], device=self.device)).tolist()
+                extras.update({f"progress_{name}_p{p}": v for p, v in zip((25, 50, 75), q)})
+        extras.update(self.joint_share)
+        rail = self.rail_ema.tolist()
+        for i, vals in enumerate(rail):
+            tag = f"{self.terrain_names[i // len(TYPE_NAMES)]}_{TYPE_NAMES[i % len(TYPE_NAMES)]}"
+            for key, v in zip(("rail_hits", "rail_weighted", "rail_vn"), vals):
+                if v == v:  # NaN = 還沒有資料
+                    extras[f"{key}_{tag}"] = v
         for g, name in enumerate(GROUP_NAMES[1:], start=1):
             sel = self.group == g
             extras[f"load_cap_kg_{name}"] = self.mass_cap()[sel].mean().item() if sel.any() else 0.0
@@ -179,10 +208,12 @@ class LoadSchedulerCommand(CommandTerm):
         self.load_type[env_ids] = torch.multinomial(probs / probs.sum(), n, replacement=True)
         self.present[env_ids] = False
         self.ever_present[env_ids] = False
+        self.load_steps[env_ids] = 0
         self.appear_step[env_ids] = -1
         self.guard_armed[env_ids] = True
         self.ep_guard_hits[env_ids] = 0.0
         self.ep_guard_weighted[env_ids] = 0.0
+        self.ep_guard_vn_sum[env_ids] = 0.0
         self.ep_zero_time[env_ids] = 0.0
         self.ep_zero_speed_int[env_ids] = 0.0
         self.ep_zero_max_drift[env_ids] = 0.0
@@ -215,6 +246,9 @@ class LoadSchedulerCommand(CommandTerm):
         self._park(cyl_parked.nonzero(as_tuple=False).flatten(), box=False, cyl=True)
 
         self._presence[:, 0] = self.present.float()
+        self.load_steps += self.present
+        if self._env.common_step_counter % JOINT_LOG_STEPS == 0:
+            self._update_joint_hist()
         self._update_guardrail()
         self._update_zero_cmd_stats()
 
@@ -222,11 +256,70 @@ class LoadSchedulerCommand(CommandTerm):
         pass
 
     # ------------------------------------------------------------------ 內部
+    def _terrain_of_envs(self) -> tuple[list[str], torch.Tensor]:
+        """每個環境站在哪一種地形（課程地形的每一欄固定一種，分法和 TerrainGenerator 相同）。"""
+        terrain = self._env.scene.terrain
+        gen = getattr(terrain.cfg, "terrain_generator", None)
+        if gen is None or not gen.curriculum or not hasattr(terrain, "terrain_types"):
+            return ["all"], torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
+        p = torch.tensor([c.proportion for c in gen.sub_terrains.values()], dtype=torch.double)
+        cum = torch.cumsum(p / p.sum(), 0)
+        cols = torch.arange(gen.num_cols, dtype=torch.double) / gen.num_cols + 0.001
+        col_to_sub = (cols[:, None] < cum[None, :]).long().argmax(dim=1).to(self.device)
+        return list(gen.sub_terrains.keys()), col_to_sub[terrain.terrain_types.long()]
+
+    def log_progress(self, ids: torch.Tensor, ratio: torch.Tensor):
+        """記錄沒終止的 episode 的「前進量 / 命令距離」，用來決定升級門檻。
+        地形裡沒有純平地，所以「flat」= 斜坡類、等級 ≤ 1（坡度 ≤ 0.08，約 4.6° 以下）。"""
+        slope = torch.tensor(["slope" in n for n in self.terrain_names], device=self.device)
+        flat = slope[self.env_terrain[ids]] & (self._env.scene.terrain.terrain_levels[ids] <= 1)
+        for name, vals in (("all", ratio), ("flat", ratio[flat])):
+            self.progress_buf[name] = torch.cat([self.progress_buf[name], vals])[-4096:]
+
+    def log_eligible(self, eligible: torch.Tensor):
+        """有資格更新負載等級的 episode 比例（分母 = 負載組結束的 episode）。"""
+        if len(eligible) == 0:
+            return
+        a, m, key = self.cfg.metric_ema, eligible.float().mean(), "level_eligible_frac"
+        self.ema[key] = m if key not in self.ema else (1 - a) * self.ema[key] + a * m
+
+    def _update_joint_hist(self):
+        """地形等級 × 抽到的質量（目前在籃子裡的負載）：2D 直方圖給 runner 畫圖，9 格比例記成純量。"""
+        levels = getattr(self._env.scene.terrain, "terrain_levels", None)
+        if levels is None or not self.present.any():
+            return
+        rows, cols = self._env.scene.terrain.max_terrain_level, math.ceil(self.cfg.mass_max)
+        lv = levels[self.present].long()
+        mb = self.load_mass[self.present].long().clamp(0, cols - 1)
+        hist = torch.bincount(lv * cols + mb, minlength=rows * cols).view(rows, cols).float()
+        self._env.extras["heatmaps"] = {"Curriculum/terrain_x_mass": (hist, "load mass (kg)", "terrain level")}
+        share = hist / hist.sum()
+        for t_name, r0, r1 in (("T0-2", 0, 3), ("T3-5", 3, 6), ("T6-9", 6, rows)):
+            for m_name, c0, c1 in (("M0-3", 0, 3), ("M3-6", 3, 6), ("M6-10", 6, cols)):
+                self.joint_share[f"joint_{t_name}_{m_name}"] = share[r0:r1, c0:c1].sum().item()
+
+    def _log_rail(self, ids: torch.Tensor):
+        """[每回合撞擊次數, 每回合速度加權和, 每次撞擊的平均 v_n]，按地形 × 負載種類做移動平均。"""
+        ids = ids[self.ever_present[ids]]
+        k = self.rail_ema.shape[0]
+        cell = self.env_terrain[ids] * len(TYPE_NAMES) + self.load_type[ids]
+        hits = self.ep_guard_hits[ids]
+        data = torch.stack([torch.ones_like(hits), hits, self.ep_guard_weighted[ids], self.ep_guard_vn_sum[ids]], -1)
+        tot = torch.zeros(k, 4, device=self.device).index_add_(0, cell, data)
+        new = torch.stack([tot[:, 1] / tot[:, 0], tot[:, 2] / tot[:, 0], tot[:, 3] / tot[:, 1]], -1)  # 沒資料 → NaN
+        a = self.cfg.metric_ema
+        mixed = torch.where(self.rail_ema.isnan(), new, (1 - a) * self.rail_ema + a * new)
+        self.rail_ema = torch.where(new.isnan(), self.rail_ema, mixed)
+
     def _cache_base_props(self):
         n = self.num_envs
         self.m_base = self.robot.root_physx_view.get_masses()[:, self.base_id].to(self.device).float()
         self.c_base = self.robot.root_physx_view.get_coms()[:, self.base_id, :3].to(self.device).float()
         self.I_base = self.robot.root_physx_view.get_inertias()[:, self.base_id].to(self.device).float().view(n, 3, 3)
+        # 隨機化後的機身 + 空籃子
+        self.m_base, self.c_base, self.I_base = lm.combine_bodies(
+            self.m_base, self.c_base, self.I_base, self.m_bk, self.c_bk, self.I_bk
+        )
 
     def _spawn_load(self, env_ids: torch.Tensor):
         """在籃子裡放一個負載：抽質量與摩擦、位置隨機、底面在籃底上方 drop_height、速度歸零。"""
@@ -234,7 +327,7 @@ class LoadSchedulerCommand(CommandTerm):
         n = len(env_ids)
         # 質量：0 ～ 目前等級的上限（下限 mass_min，PhysX 不能是 0）
         cap = self.mass_cap(env_ids)
-        mass = torch.rand(n, device=self.device) * cap
+        mass = torch.empty(n, device=self.device).uniform_(*c.mass_fraction) * cap
         self.load_mass[env_ids] = torch.clamp(mass, min=c.mass_min)
         ltype = self.load_type[env_ids]
         is_cyl = ltype == T_ROLL
@@ -340,6 +433,7 @@ class LoadSchedulerCommand(CommandTerm):
         self.guard_weighted_step = (events.float() * weight).sum(-1)
         self.ep_guard_hits += self.guard_events_step
         self.ep_guard_weighted += self.guard_weighted_step
+        self.ep_guard_vn_sum += (events.float() * v_n.clamp(min=0.0)).sum(-1)
 
     def _update_zero_cmd_stats(self):
         vel_term = self._env.command_manager.get_term(self.cfg.velocity_command_name)
@@ -352,6 +446,7 @@ class LoadSchedulerCommand(CommandTerm):
         self.ep_zero_max_drift = torch.where(zero, torch.maximum(self.ep_zero_max_drift, drift), self.ep_zero_max_drift)
 
     def _log_episode_end(self, ids: torch.Tensor):
+        self._log_rail(ids)
         tm = self._env.termination_manager
         terminated = tm.terminated[ids]
         load_out = tm.get_term("load_out")[ids] if "load_out" in tm.active_terms else torch.zeros_like(terminated)
@@ -393,6 +488,7 @@ class LoadSchedulerCommandCfg(CommandTermCfg):
     box_name: str = "load_box"
     cyl_name: str = "load_cyl"
     base_body_name: str = "base_link"
+    basket_body_name: str = "basket_Link"
     velocity_command_name: str = "base_velocity"
 
     group_ratios: tuple[float, float, float] = (0.20, 0.45, 0.35)  # G1 / G2 / G3（規格 3）
@@ -403,9 +499,10 @@ class LoadSchedulerCommandCfg(CommandTermCfg):
     friction_buckets: int = 32
 
     mass_min: float = 0.2  # PhysX 質量不能是 0
-    mass_base: float = 3.0  # 負載課程：上限 = 3 + 等級 × 1，最高 10 kg（規格 6）
-    mass_per_level: float = 1.0
+    mass_base: float = 3.0  # 負載課程：上限 = 3 + 等級 × 0.5，最高 10 kg（規格 6）
+    mass_per_level: float = 0.5
     mass_max: float = 10.0
+    mass_fraction: tuple[float, float] = (0.0, 1.0)  # 在上限的幾成之間均勻抽（評估時設 (1, 1) = 固定質量）
 
     appear_time_range: tuple[float, float] = (1.0, 12.0)  # G3：reset 後幾秒出現（episode 20 s）
     drop_height: float = 0.02  # 出現在籃底上方 2 cm（規格 4）
@@ -431,19 +528,30 @@ class ZeroAwareVelocityCommand(UniformVelocityCommand):
         self.is_zero = torch.zeros(n, dtype=torch.bool, device=dev)
         self.anchor_xy = torch.zeros(n, 2, device=dev)
         self._need_anchor = torch.ones(n, dtype=torch.bool, device=dev)
-        # 地形課程：起點與「命令速度積分」的位移（世界座標）
-        self.start_xy = torch.zeros(n, 2, device=dev)
-        self.cmd_disp_xy = torch.zeros(n, 2, device=dev)
-        self._need_start = torch.ones(n, dtype=torch.bool, device=dev)
+        # 課程用（規格 6 的 DistanceTracker）：命令距離 Σ‖c_xy‖dt、沿命令方向的前進量 Σmax(0, v·ĉ)dt
+        self.cmd_dist = torch.zeros(n, device=dev)
+        self.progress = torch.zeros(n, device=dev)
 
     def reset(self, env_ids: Sequence[int] | None = None) -> dict[str, float]:
         extras = super().reset(env_ids)
         ids = slice(None) if env_ids is None else env_ids
-        self.cmd_disp_xy[ids] = 0.0
-        self._need_start[ids] = True
+        self.cmd_dist[ids] = 0.0
+        self.progress[ids] = 0.0
         self._need_anchor[ids] = True
         self.is_zero[ids] = False
         return extras
+
+    def _update_metrics(self):
+        super()._update_metrics()
+        # 在重抽命令「之前」累積，所以用的是這一步真正執行的命令；剛 reset 的環境跳過
+        yaw_q = math_utils.yaw_quat(self.robot.data.root_quat_w)
+        cmd_b = torch.cat([self.vel_command_b[:, :2], torch.zeros_like(self.vel_command_b[:, :1])], dim=-1)
+        cmd_w = math_utils.quat_apply(yaw_q, cmd_b)[:, :2]
+        speed = torch.norm(cmd_w, dim=-1)
+        along = (self.robot.data.root_lin_vel_w[:, :2] * cmd_w).sum(-1) / speed.clamp(min=1e-6)
+        dt = self._env.step_dt * (self._env.episode_length_buf > 0)
+        self.cmd_dist += speed * dt
+        self.progress += along.clamp(min=0.0) * (speed > 0) * dt
 
     def _resample_command(self, env_ids: Sequence[int]):
         super()._resample_command(env_ids)
@@ -469,13 +577,6 @@ class ZeroAwareVelocityCommand(UniformVelocityCommand):
         self._need_anchor[:] = False
         self.is_zero = zero_now
 
-        # 地形課程：起點、命令位移（命令在機身座標，用目前 yaw 轉到世界）
-        self.start_xy[self._need_start] = root_xy[self._need_start]
-        self._need_start[:] = False
-        yaw_q = math_utils.yaw_quat(self.robot.data.root_quat_w)
-        v_cmd_w = math_utils.quat_apply(yaw_q, torch.cat([cmd[:, :2], torch.zeros_like(cmd[:, :1])], dim=-1))
-        self.cmd_disp_xy += v_cmd_w[:, :2] * self._env.step_dt
-
 
 @configclass
 class ZeroAwareVelocityCommandCfg(UniformVelocityCommandCfg):
@@ -491,7 +592,7 @@ def _load_term(env: ManagerBasedRLEnv, name: str = "load") -> LoadSchedulerComma
 
 
 def load_inertia_label(env: ManagerBasedRLEnv, label_type: str = "log_cholesky", command_name: str = "load"):
-    """顯式估測器的監督目標：（機身 + 負載）相對名目機身的 10 維慣性參數差（機身座標）。"""
+    """顯式估測器的監督目標：（機身 + 籃子 + 負載）相對名目（機身 + 空籃子）的 10 維慣性參數差（機身座標）。"""
     t = _load_term(env, command_name)
     if t.m_base is None:  # 管理器初始化時探測維度用
         return torch.zeros(env.num_envs, 10, device=env.device)
@@ -578,9 +679,9 @@ def base_acc_xy_l2(env: ManagerBasedRLEnv, command_name: str = "load",
     return t.present.float() * (a_b[:, :2] ** 2).sum(-1)
 
 
-def guardrail_hit(env: ManagerBasedRLEnv, command_name: str = "load", velocity_weighted: bool = False):
-    """這一步新的撞護欄事件。velocity_weighted=False：每次記 1（TRAINING_SPEC.md）；
-    True：每次記 clip(v_n/0.3, 0, 1)、v_n < 0.05 不算（training-spec.md 的新版）。權重給負的。"""
+def guardrail_hit(env: ManagerBasedRLEnv, command_name: str = "load", velocity_weighted: bool = True):
+    """這一步新的撞護欄事件。velocity_weighted=True（規格 7-3）：每次記
+    clip(v_n/0.3, 0, 1)、v_n < 0.05 不算；False：每次記 1。權重給負的。"""
     t = _load_term(env, command_name)
     return t.guard_weighted_step if velocity_weighted else t.guard_events_step
 
@@ -596,32 +697,55 @@ def load_out(env: ManagerBasedRLEnv, command_name: str = "load", margin_xy: floa
 
 
 # ============================================================================ 課程（在 reset 事件之前呼叫）
-def terrain_levels_cmd(env: ManagerBasedRLEnv, env_ids: Sequence[int], command_name: str = "base_velocity",
-                       min_cmd_dist: float = 0.5, up_ratio: float = 0.8, down_ratio: float = 0.4):
-    """實際位移 vs 命令積分位移：≥ 80% 升級；< 40% 或 terminated 降級；命令距離 < 0.5 m 不看比例。"""
-    asset: Articulation = env.scene["robot"]
-    terrain = env.scene.terrain
+MIN_CMD_DIST = 0.5  # 命令總距離不到這個值的 episode，不算「成功」（兩個課程共用）
+UP_RATIO = 0.8  # 升級門檻（兩個課程共用）；規格 6：看 300–800 輪近平地的中位數再調，預計 0.7–0.8
+DOWN_RATIO = 0.4
+
+
+def _cmd_progress(env: ManagerBasedRLEnv, ids: torch.Tensor, command_name: str, min_cmd_dist: float):
+    """(命令總距離夠長?, 沿命令方向的前進量 / 命令距離)，兩個課程共用同一個成功定義。"""
     term = env.command_manager.get_term(command_name)
+    cmd_dist = term.cmd_dist[ids]
+    return cmd_dist >= min_cmd_dist, term.progress[ids] / cmd_dist.clamp(min=1e-6)
+
+
+def terrain_levels_cmd(env: ManagerBasedRLEnv, env_ids: Sequence[int], command_name: str = "base_velocity",
+                       min_cmd_dist: float = MIN_CMD_DIST, up_ratio: float = UP_RATIO,
+                       down_ratio: float = DOWN_RATIO):
+    """前進量 / 命令距離：≥ 80% 升級；< 40% 或 terminated 降級；命令距離 < 0.5 m 不看比例。"""
+    terrain = env.scene.terrain
     ids = torch.as_tensor(env_ids, device=env.device, dtype=torch.long)
-    walked = torch.norm(asset.data.root_pos_w[ids, :2] - term.start_xy[ids], dim=-1)
-    cmd_dist = torch.norm(term.cmd_disp_xy[ids], dim=-1)
-    valid = cmd_dist >= min_cmd_dist
-    ratio = walked / cmd_dist.clamp(min=1e-6)
+    valid, ratio = _cmd_progress(env, ids, command_name, min_cmd_dist)
     terminated = env.termination_manager.terminated[ids]
+    _load_term(env).log_progress(ids[valid & ~terminated], ratio[valid & ~terminated])
     move_up = valid & (ratio >= up_ratio) & ~terminated
     move_down = terminated | (valid & (ratio < down_ratio))
     terrain.update_env_origins(ids, move_up, move_down)
     return torch.mean(terrain.terrain_levels.float())
 
 
-def load_mass_curriculum(env: ManagerBasedRLEnv, env_ids: Sequence[int], command_name: str = "load"):
-    """每環境一個等級：負載在籃子裡撐到 time-out → +1；負載在籃子裡時 terminated → −1。G1 不參與。"""
+def load_mass_curriculum(env: ManagerBasedRLEnv, env_ids: Sequence[int], command_name: str = "load",
+                         velocity_command_name: str = "base_velocity", min_cmd_dist: float = MIN_CMD_DIST,
+                         up_ratio: float = UP_RATIO, min_mass_frac: float = 0.7, min_load_time: float = 5.0):
+    """每環境一個等級（G1 不參與）。只看「測到上限」的 episode：
+    抽到的質量 ≥ 目前上限的 70%，而且負載在籃子裡至少 5 秒；其他 episode 等級不動。
+    - terminated（跌倒、負載掉出）→ −1
+    - 撐到 time-out、命令總距離 ≥ 0.5 m、前進量達升級門檻 → +1（和地形課程同一個成功定義）
+    """
     t = _load_term(env, command_name)
     ids = torch.as_tensor(env_ids, device=env.device, dtype=torch.long)
     tm = env.termination_manager
-    active = (t.group[ids] != G1) & t.present[ids]
-    up = active & tm.time_outs[ids]
-    down = active & tm.terminated[ids]
+    valid, ratio = _cmd_progress(env, ids, velocity_command_name, min_cmd_dist)
+    in_load_group = t.group[ids] != G1
+    eligible = (
+        in_load_group
+        & t.present[ids]
+        & (t.load_mass[ids] >= min_mass_frac * t.mass_cap(ids))
+        & (t.load_steps[ids] * env.step_dt >= min_load_time)
+    )
+    t.log_eligible(eligible[in_load_group & (env.episode_length_buf[ids] > 0)])
+    down = eligible & tm.terminated[ids]
+    up = eligible & tm.time_outs[ids] & ~tm.terminated[ids] & valid & (ratio >= up_ratio)
     num_levels = int(round((t.cfg.mass_max - t.cfg.mass_base) / t.cfg.mass_per_level))
     t.level[ids] = torch.clamp(t.level[ids] + up.long() - down.long(), 0, num_levels)
     sel = t.group != G1
