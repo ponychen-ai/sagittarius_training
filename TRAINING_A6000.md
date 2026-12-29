@@ -128,10 +128,12 @@ ls -l Sagittarius3/usd_basket/configuration
 ## 6. 開訓前測試
 
 ```bash
-python scripts/reinforcement_learning/rsl_rl/check_load_env.py --task Isaac-Velocity-Rough-Sagittarius-LOAD-S1fix-v0 --num_envs 64 --headless
+PYTHONUNBUFFERED=1 python scripts/reinforcement_learning/rsl_rl/check_load_env.py --task Isaac-Velocity-Rough-Sagittarius-LOAD-S1fix-v0 --num_envs 64 --headless
 ```
 
-通過條件（看 `[check]` 開頭的行）：
+`PYTHONUNBUFFERED=1` 不能省：輸出導到檔案或管線時，少了它，最後幾行檢查結果會不見。
+
+通過條件（看 `[check]` 開頭的行，最後一行要是「每步 … ms」，沒看到就是沒跑完）：
 - 負載底面離籃底的中位數約 0（0.03 以上代表浮在空中）。
 - 「籃子向下力 / (m·g)」中位數約 1。
 - PhysX 和 scheduler 的質量相同，沒有 NaN。
@@ -312,5 +314,5 @@ bash scripts/reinforcement_learning/rsl_rl/pack_results.sh <資料夾>
 
 ## 11. 哪些測過、哪些沒有
 
-- 在 RTX 3080 Ti 用乾淨的 clone 測過：轉 USD，以及 S1fix 從頭開始、S2fix 續訓、B2 續訓（各 2–3 輪、160 環境）。另外在原本的 repo 用 4096 環境跑過 S1fix 12 輪。打包腳本用前兩版的訓練結果測過。
-- **沒測過**：第 4 節在全新環境的完整安裝、A6000 上的速度與顯存、8192 環境 + 對稱、`check_load_env.py` 配 S1fix 任務（原本的顯卡正在訓練，顯存不夠）。第 6 節通過前不要離開電腦；B1、B2 開始後先看前 20 輪。
+- 在 RTX 3080 Ti 用乾淨的 clone 測過：轉 USD，以及 S1fix 從頭開始、S2fix 續訓、B2 續訓（各 2–3 輪、160 環境）。另外在原本的 repo 用 4096 環境跑過 S1fix 12 輪，`check_load_env.py` 配 S1fix 也通過（64 環境，2026-12-25）。打包腳本用前兩版的訓練結果測過。
+- **沒測過**：第 4 節在全新環境的完整安裝、A6000 上的速度與顯存、8192 環境 + 對稱。第 6 節通過前不要離開電腦；B1、B2 開始後先看前 20 輪。
