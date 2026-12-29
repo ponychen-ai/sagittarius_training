@@ -8,6 +8,8 @@
   - 方向 = 命令和身體正前方的夾角（0 = 正面、正值 = 往左）。身體反向轉同樣角度，所以一律朝 +x 正對台階上樓。
   - 助跑 = 起點到第一階的距離，每個條件的環境平均分布在 0.6–2.0 m（第一階在平台中心前方 1.2 m）。
 成功 = 爬升 >= 6 階；20 秒內沒到 = 卡住。
+--diag：另外印卡住時（第 10 秒以後）和爬樓梯時的每項獎勵、身體接觸、前腳關節（查「正面停住」用，見 diag_report）。
+--trace：另存每一步的得分、機身 pitch、地形坡度、腳高（stairs_trace.npz），給 score_stairs.py 離線算分和畫圖。
 --dump：另存高度點、觀測與動作（stairs_check.npz），給 MuJoCo 端比對。
 """
 import argparse
@@ -25,6 +27,8 @@ parser.add_argument("--runup", type=float, nargs=2, default=[0.6, 2.0], help="�
 parser.add_argument("--step_height", type=float, default=0.20)
 parser.add_argument("--num_envs", type=int, default=32, help="每個條件的環境數")
 parser.add_argument("--seconds", type=float, default=20.0)
+parser.add_argument("--diag", action="store_true", help="另印每項獎勵、接觸、前腳關節")
+parser.add_argument("--trace", action="store_true", help="另存 stairs_trace.npz")
 parser.add_argument("--dump", action="store_true", help="另存 stairs_check.npz")
 parser.add_argument("--out", default=".")
 AppLauncher.add_app_launcher_args(parser)
@@ -40,6 +44,8 @@ import torch
 
 import isaaclab_tasks  # noqa: F401
 from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper, handle_deprecated_rsl_rl_cfg
+from isaaclab.managers import SceneEntityCfg
+from isaaclab_tasks.manager_based.locomotion.velocity.config.anymal_d import sagittarius_load_mdp as lmdp
 from isaaclab_tasks.utils import load_cfg_from_registry, parse_env_cfg
 from rsl_rl.runners import OnPolicyRunner
 
@@ -116,6 +122,8 @@ def evaluate(env, actor, rec):
     up = torch.zeros(n, dtype=torch.bool, device=uw.device)
     fell = torch.zeros_like(up)
     xend, roll_sum, roll_n = (torch.zeros(n, device=uw.device) for _ in range(3))
+    diag = Diag(uw) if args.diag else None
+    trace = Trace(uw) if args.trace else None
     for i in range(round(args.seconds / uw.step_dt)):
         with torch.no_grad():
             act = actor(obs)
@@ -129,6 +137,10 @@ def evaluate(env, actor, rec):
         live &= ~dones.bool()
         p = robot.data.root_pos_w - org
         xend = torch.where(live, p[:, 0], xend)
+        if diag:
+            diag.add(i * uw.step_dt, live, p, up)
+        if trace:
+            trace.add(live, p, up)
         up |= live & (p[:, 2] - 0.5 >= 6 * args.step_height)
         flat = live & (p[:, 0] < FIRST_STEP_X - 0.6) & (i * uw.step_dt >= 0.5)  # 還完全在平地上
         g = robot.data.projected_gravity_b
@@ -145,6 +157,89 @@ def evaluate(env, actor, rec):
               f" 跌倒 {int(fell[e].sum())} 卡住 {int((~(up | fell))[e].sum())}"
               f" | 沒成功的停在 x = {stop}（第一階 {FIRST_STEP_X} m）"
               f" | 平地 roll {(roll_sum[e].sum() / roll_n[e].sum().clamp(min=1)):+.2f}°", flush=True)
+    if diag:
+        diag.report()
+    if trace:
+        trace.save(os.path.join(args.out, "stairs_trace.npz"))
+
+
+class Diag:
+    """把每一步分成三種情況累加（每個條件分開）：
+    flat = 還在平地上走；climb = 已經上第一階、還在爬；stuck = 10 秒後還沒上第一階。"""
+
+    PHASES = ("flat", "climb", "stuck")
+
+    def __init__(self, uw):
+        self.uw, self.rm, self.robot = uw, uw.reward_manager, uw.scene["robot"]
+        self.sensor = uw.scene.sensors["contact_forces"]
+        self.bodies = self.sensor.body_names
+        self.fj = [self.robot.joint_names.index(j) for j in ("FL_HFE_joint", "FR_HFE_joint", "FL_KFE_joint", "FR_KFE_joint")]
+        z = lambda k: torch.zeros(3, len(CONDS), k, device=uw.device)
+        self.cnt, self.rew = z(1), z(len(self.rm.active_terms))
+        self.con, self.fmax = z(len(self.bodies)), z(len(self.bodies))
+        self.q, self.over, self.h = z(4), z(4), z(2)
+        self.cond = torch.arange(len(CONDS), device=uw.device).repeat_interleave(args.num_envs)
+
+    def add(self, t, live, p, up):
+        front = p[:, 0] + 0.3  # 前腳大約的位置
+        masks = (live & (t > 0.5) & (front < FIRST_STEP_X - 0.2) & (t < 10.0),
+                 live & ~up & (p[:, 2] > 0.8),
+                 live & (t >= 10.0) & (p[:, 0] < FIRST_STEP_X))
+        f = self.sensor.data.net_forces_w.norm(dim=-1)
+        q = self.robot.data.joint_pos[:, self.fj]
+        lim = self.robot.data.soft_joint_pos_limits[:, self.fj]
+        over = (lim[..., 0] - q).clamp(min=0) + (q - lim[..., 1]).clamp(min=0)
+        g = self.robot.data.projected_gravity_b
+        h = torch.stack([p[:, 2], torch.rad2deg(torch.atan2(g[:, 0], -g[:, 2]))], 1)
+        for k, m in enumerate(masks):
+            c = self.cond[m]
+            self.cnt[k].index_add_(0, c, torch.ones(len(c), 1, device=c.device))
+            for buf, x in ((self.rew, self.rm._step_reward), (self.con, (f > 1.0).float()), (self.q, torch.rad2deg(q)),
+                           (self.over, over), (self.h, h)):
+                buf[k].index_add_(0, c, x[m])
+            self.fmax[k] = self.fmax[k].scatter_reduce(0, c[:, None].expand(-1, f.shape[1]), f[m], "amax")
+
+    def report(self):
+        """獎勵的單位：每秒幾分（已乘權重；追蹤線速度滿分 = 1.0 / 秒）"""
+        for c, (v, a) in enumerate(CONDS):
+            for k, name in enumerate(self.PHASES):
+                n = self.cnt[k, c, 0].item()
+                if n < 50:
+                    continue
+                r = (self.rew[k, c] / n).tolist()
+                print(f"DIAG {v:.1f} m/s {a:+.0f}° {name}（{n * self.uw.step_dt:.0f} 秒）：總分 {sum(r):+.3f} | " +
+                      " ".join(f"{t}={x:+.4f}" for t, x in zip(self.rm.active_terms, r) if abs(x) > 5e-5), flush=True)
+                con, fm = (self.con[k, c] / n).tolist(), self.fmax[k, c].tolist()
+                print("     接觸 " + " ".join(f"{b}={100 * x:.1f}%/{y:.0f}N" for b, x, y in zip(self.bodies, con, fm) if y > 1.0), flush=True)
+                print("     前腳 FL_HFE FR_HFE FL_KFE FR_KFE 平均角度 " + " ".join(f"{x:+.0f}" for x in (self.q[k, c] / n).tolist()) +
+                      " | 超出軟限位 rad " + " ".join(f"{x:.4f}" for x in (self.over[k, c] / n).tolist()) +
+                      f" | 機身 z {self.h[k, c, 0] / n:.3f} pitch {self.h[k, c, 1] / n:+.1f}", flush=True)
+
+
+class Trace:
+    """每一步記下離線算分要用的量，形狀 [時間, 環境, …]；環境順序 = 條件 × 每個條件的環境。"""
+
+    def __init__(self, uw):
+        self.uw, self.robot, self.rm = uw, uw.scene["robot"], uw.reward_manager
+        self.feet = SceneEntityCfg("robot", body_names=[f"{leg}_foot_Link" for leg in ("FL", "FR", "RL", "RR")], preserve_order=True)
+        self.feet.resolve(uw.scene)
+        self.rec = {}
+
+    def add(self, live, p, up):
+        d, cmd = self.robot.data, self.uw.command_manager.get_command("base_velocity")
+        now = dict(
+            live=live & ~up, pos=p, rew=self.rm._step_reward, cmd=cmd, vel=d.root_lin_vel_b, wz=d.root_ang_vel_b[:, 2],
+            grav=d.projected_gravity_b, pitch=lmdp.base_pitch(self.uw), slope=lmdp.terrain_pitch(self.uw),
+            foot_h=lmdp.feet_height(self.uw, self.feet), foot_v=d.body_lin_vel_w[:, self.feet.body_ids, :2].norm(dim=-1),
+        )
+        for key, x in now.items():
+            self.rec.setdefault(key, []).append(x.detach().cpu().numpy().copy())
+
+    def save(self, path):
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        np.savez(path, conds=np.array(CONDS), terms=np.array(self.rm.active_terms), dt=self.uw.step_dt,
+                 step_height=args.step_height, **{k: np.array(v) for k, v in self.rec.items()})
+        print("TRACE saved", path, flush=True)
 
 
 def scan_check(env):
