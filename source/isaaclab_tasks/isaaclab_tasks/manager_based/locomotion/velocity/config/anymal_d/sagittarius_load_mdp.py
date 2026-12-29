@@ -28,9 +28,10 @@ import isaaclab.utils.math as math_utils
 from isaaclab.assets import Articulation, RigidObject
 from isaaclab.envs.mdp.commands.commands_cfg import UniformVelocityCommandCfg
 from isaaclab.envs.mdp.commands.velocity_command import UniformVelocityCommand
-from isaaclab.managers import CommandTerm, CommandTermCfg, SceneEntityCfg
-from isaaclab.sensors import ContactSensor
+from isaaclab.managers import CommandTerm, CommandTermCfg, ManagerTermBase, SceneEntityCfg
+from isaaclab.sensors import ContactSensor, RayCaster
 from isaaclab.utils import configclass
+from isaaclab.utils.warp import raycast_mesh
 
 from . import sagittarius_load_math as lm
 
@@ -276,6 +277,8 @@ class LoadSchedulerCommand(CommandTerm):
         """每個環境站在哪一種地形（課程地形的每一欄固定一種，分法和 TerrainGenerator 相同）。"""
         terrain = self._env.scene.terrain
         gen = getattr(terrain.cfg, "terrain_generator", None)
+        if gen is not None and len(gen.sub_terrains) == 1:  # 只有一種地形（樓梯測試）
+            return list(gen.sub_terrains), torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
         if gen is None or not gen.curriculum or not hasattr(terrain, "terrain_types"):
             return ["all"], torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
         p = torch.tensor([c.proportion for c in gen.sub_terrains.values()], dtype=torch.double)
@@ -410,8 +413,8 @@ class LoadSchedulerCommand(CommandTerm):
                 continue
             ids_cpu = env_ids.cpu()[sel]
             mats = obj.root_physx_view.get_material_properties()
-            mats[ids_cpu, :, 0] = mu[sel][:, None]  # static
-            mats[ids_cpu, :, 1] = mu[sel][:, None]  # dynamic
+            mats[ids_cpu, :, 0] = mu[sel][:, None] * c.friction_scale  # static
+            mats[ids_cpu, :, 1] = mu[sel][:, None] * c.friction_scale  # dynamic
             mats[ids_cpu, :, 2] = 0.0  # restitution
             obj.root_physx_view.set_material_properties(mats, ids_cpu)
 
@@ -514,6 +517,9 @@ class LoadSchedulerCommandCfg(CommandTermCfg):
     slide_friction_range: tuple[float, float] = (0.05, 0.5)  # 低摩擦箱（規格 4）
     roll_friction_range: tuple[float, float] = (0.2, 0.5)  # 圓筒（規格沒寫；baseline 測試用 0.2）
     friction_buckets: int = 32
+    # 引擎取「負載和籃子的平均」（LOAD_TEST 第十三批 6）。籃子 μ = 0、這裡設 2 → 實際剛好是 μ；
+    # 1 = 舊行為（籃子 μ = 1，實際變成 (μ+1)/2），留給舊任務重現舊數字
+    friction_scale: float = 1.0
 
     mass_min: float = 0.2  # PhysX 質量不能是 0
     mass_base: float = 3.0  # 負載課程：上限 = 3 + 等級 × 0.5，最高 10 kg（規格 6）
@@ -693,6 +699,86 @@ def track_ang_vel_z_dual(env: ManagerBasedRLEnv, command_name: str, std_coarse: 
                   + mdp.track_ang_vel_z_exp(env, std_fine, command_name))
 
 
+# ============================================================================ 獎勵（8-3：讓爬樓梯划算）
+FOOT_RADIUS = 0.0415  # 腳球半徑（URDF）：腳底高 = 腳球中心 − 半徑，踩在地上時 = 0
+
+
+def on_stairs(env: ManagerBasedRLEnv) -> torch.Tensor:
+    """這個環境的地形是不是樓梯（上、下都算）。"""
+    t = _load_term(env)
+    return torch.tensor(["stairs" in n for n in t.terrain_names], device=env.device)[t.env_terrain]
+
+
+def track_lin_vel_xy_terrain(env: ManagerBasedRLEnv, command_name: str):
+    """樓梯只用粗核（滿分仍是 1），其他地形用粗 + 細兩個核。"""
+    return torch.where(on_stairs(env), mdp.track_lin_vel_xy_exp(env, 0.5, command_name),
+                       track_lin_vel_xy_dual(env, command_name))
+
+
+def track_ang_vel_z_terrain(env: ManagerBasedRLEnv, command_name: str):
+    """同上，轉向角速度。"""
+    return torch.where(on_stairs(env), mdp.track_ang_vel_z_exp(env, 0.5, command_name),
+                       track_ang_vel_z_dual(env, command_name))
+
+
+def terrain_pitch(env: ManagerBasedRLEnv, half_x: float = 0.5, half_y: float = 0.3,
+                  sensor_name: str = "height_scanner") -> torch.Tensor:
+    """機身附近地形的坡度角 θ_t（rad，前方較高 = 正）。
+    高度點在 yaw 對齊的座標裡是固定格子，擬合 z = a + b·x + c·y，θ_t = atan(b)。"""
+    sensor: RayCaster = env.scene.sensors[sensor_name]
+    xy = sensor.ray_starts[0, :, :2]
+    near = (xy[:, 0].abs() <= half_x + 1e-3) & (xy[:, 1].abs() <= half_y + 1e-3)
+    A = torch.cat([torch.ones_like(xy[near, :1]), xy[near]], dim=-1)
+    z = sensor.data.ray_hits_w[:, near, 2]
+    z = torch.where(z.isfinite(), z, (sensor.data.pos_w[:, 2:3] - 0.6))  # 沒打到地形的點
+    return torch.atan(z @ torch.linalg.pinv(A)[1])
+
+
+def base_pitch(env: ManagerBasedRLEnv, asset_cfg: SceneEntityCfg = SceneEntityCfg("robot")) -> torch.Tensor:
+    """機身 pitch（rad，抬頭 = 正，和 θ_t 同方向）。"""
+    return torch.asin((-env.scene[asset_cfg.name].data.projected_gravity_b[:, 0]).clamp(-1.0, 1.0))
+
+
+def roll_l2(env: ManagerBasedRLEnv, asset_cfg: SceneEntityCfg = SceneEntityCfg("robot")):
+    """左右傾斜 g_y²。"""
+    return env.scene[asset_cfg.name].data.projected_gravity_b[:, 1] ** 2
+
+
+def pitch_rel_terrain_l2(env: ManagerBasedRLEnv):
+    """sin²(θ_base − θ_t)：機身和地形坡度平行就不扣分。"""
+    return torch.sin(base_pitch(env) - terrain_pitch(env)) ** 2
+
+
+def feet_height(env: ManagerBasedRLEnv, asset_cfg: SceneEntityCfg, sensor_name: str = "height_scanner"):
+    """每隻腳的腳底離正下方地面多高（直接對地形網格打射線；10 cm 的高度點格子在台階邊緣太粗）。"""
+    p = env.scene[asset_cfg.name].data.body_pos_w[:, asset_cfg.body_ids]
+    start = p.reshape(-1, 3).clone()
+    start[:, 2] += 20.0
+    down = torch.zeros_like(start)
+    down[:, 2] = -1.0
+    mesh = RayCaster.meshes[env.scene.sensors[sensor_name].cfg.mesh_prim_paths[0]]
+    ground = raycast_mesh(start, down, mesh)[0][:, 2].view(p.shape[:2])
+    h = p[..., 2] - FOOT_RADIUS - ground
+    return torch.where(h.isfinite(), h, torch.zeros_like(h))
+
+
+def forward_ratio(env: ManagerBasedRLEnv, command_name: str = "base_velocity",
+                  asset_cfg: SceneEntityCfg = SceneEntityCfg("robot")) -> torch.Tensor:
+    """前進比例 = clip(v·命令 / |命令|², 0, 1)，機身座標的水平速度。站著 = 0、照命令速度走 = 1；只有轉向命令時 = 0。"""
+    cmd = env.command_manager.get_command(command_name)[:, :2]
+    v = env.scene[asset_cfg.name].data.root_lin_vel_b[:, :2]
+    return ((v * cmd).sum(-1) / (cmd * cmd).sum(-1).clamp(min=1e-6)).clamp(0.0, 1.0)
+
+
+def foot_clearance_exp(env: ManagerBasedRLEnv, asset_cfg: SceneEntityCfg, command_name: str = "base_velocity",
+                       target: float = 0.08, scale: float = 0.05):
+    """前進比例 × exp(−Σ_腳 (h − 0.08)²·tanh(2|v_xy|) / 0.05)，命令 ≠ 0 才算。
+    沒乘前進比例時，腳不動 → 誤差 = 0 → 站著拿滿分（LOAD_TEST 第九批）。"""
+    v = env.scene[asset_cfg.name].data.body_lin_vel_w[:, asset_cfg.body_ids, :2].norm(dim=-1)
+    err = (feet_height(env, asset_cfg) - target) ** 2 * torch.tanh(2.0 * v)
+    return (1.0 - _zero(env, command_name)) * forward_ratio(env, command_name) * torch.exp(-err.sum(-1) / scale)
+
+
 # ============================================================================ 獎勵（7-2 零命令站好：只在命令 = 0 時啟動）
 def _zero(env, command_name):
     return env.command_manager.get_term(command_name).is_zero.float()
@@ -748,6 +834,45 @@ def base_acc_xy_l2(env: ManagerBasedRLEnv, command_name: str = "load",
     asset: Articulation = env.scene[asset_cfg.name]
     a_b = math_utils.quat_apply_inverse(asset.data.root_quat_w, asset.data.body_lin_acc_w[:, 0])
     return t.present.float() * (a_b[:, :2] ** 2).sum(-1)
+
+
+def _stairs_scale(env: ManagerBasedRLEnv, scale: float) -> torch.Tensor:
+    """樓梯地形乘 scale，其他地形乘 1。"""
+    return torch.where(on_stairs(env), scale, 1.0)
+
+
+def load_rel_vel_terrain(env: ManagerBasedRLEnv, stairs_scale: float):
+    """load_rel_vel_l2，樓梯上減輕。"""
+    return load_rel_vel_l2(env) * _stairs_scale(env, stairs_scale)
+
+
+def base_acc_xy_terrain(env: ManagerBasedRLEnv, stairs_scale: float):
+    """base_acc_xy_l2，樓梯上減輕。"""
+    return base_acc_xy_l2(env) * _stairs_scale(env, stairs_scale)
+
+
+def forward_lean_l2(env: ManagerBasedRLEnv, max_deg: float = 25.0):
+    """max(0, sin(前傾角) − sin(max_deg))²：只罰前傾太多，後仰（上樓）不罰。權重給負的。"""
+    return (torch.sin(-base_pitch(env)) - math.sin(math.radians(max_deg))).clamp(min=0.0) ** 2
+
+
+class steady_lean_l2(ManagerTermBase):
+    """sin²(過去約 tau 秒平均的「機身 pitch − 地形坡度」)，樓梯不算。權重給負的。
+    只罰一直歪著，走路時的正常晃動會被平均掉（LOAD_TEST 第十六批）。"""
+
+    def __init__(self, cfg, env: ManagerBasedRLEnv):
+        super().__init__(cfg, env)
+        self.avg = torch.zeros(env.num_envs, device=env.device)
+        self.fresh = torch.ones(env.num_envs, dtype=torch.bool, device=env.device)  # 剛 reset → 從當下的值開始平均
+
+    def reset(self, env_ids: Sequence[int] | None = None):
+        self.fresh[slice(None) if env_ids is None else env_ids] = True
+
+    def __call__(self, env: ManagerBasedRLEnv, tau: float = 1.0) -> torch.Tensor:
+        d = base_pitch(env) - terrain_pitch(env)
+        self.avg = torch.where(self.fresh, d, self.avg + (d - self.avg) * env.step_dt / tau)
+        self.fresh[:] = False
+        return torch.sin(self.avg) ** 2 * (~on_stairs(env)).float()
 
 
 def guardrail_hit(env: ManagerBasedRLEnv, command_name: str = "load", velocity_weighted: bool = True):
@@ -821,3 +946,30 @@ def load_mass_curriculum(env: ManagerBasedRLEnv, env_ids: Sequence[int], command
     t.level[ids] = torch.clamp(t.level[ids] + up.long() - down.long(), 0, num_levels)
     sel = t.group != G1
     return torch.mean(t.mass_cap()[sel]) if sel.any() else torch.tensor(0.0)
+
+
+def curriculum_state(env: ManagerBasedRLEnv) -> dict:
+    """兩個課程的等級（跟著模型存檔一起存，續訓才能接上）。"""
+    state = {"terrain_levels": env.scene.terrain.terrain_levels.cpu(), "load_level": _load_term(env).level.cpu()}
+    if hasattr(env, "_ever_max_level"):
+        state["ever_max_level"] = env._ever_max_level.cpu()
+    return state
+
+
+def restore_curriculum(env: ManagerBasedRLEnv, state: dict | None) -> bool:
+    """把等級寫回環境；呼叫完要再 env.reset()，機器人才會移到對應的地形。"""
+    if not state or "terrain_levels" not in state:
+        print("[課程] 存檔裡沒有課程等級（舊存檔），從頭爬", flush=True)
+        return False
+    if len(state["terrain_levels"]) != env.num_envs:
+        print(f"[課程] 環境數不同（存檔 {len(state['terrain_levels'])}、現在 {env.num_envs}），無法接上，從頭爬", flush=True)
+        return False
+    terrain, load = env.scene.terrain, _load_term(env)
+    terrain.terrain_levels[:] = state["terrain_levels"].to(env.device)
+    terrain.env_origins[:] = terrain.terrain_origins[terrain.terrain_levels, terrain.terrain_types]
+    load.level[:] = state["load_level"].to(env.device)
+    if "ever_max_level" in state:
+        env._ever_max_level = state["ever_max_level"].to(env.device)
+    print(f"[課程] 已接上：地形等級平均 {terrain.terrain_levels.float().mean():.3f}、"
+          f"負載等級平均 {load.level.float().mean():.3f}", flush=True)
+    return True

@@ -188,7 +188,9 @@ class LoadPPO(PPO):
         loss_dict.update(self._update_explicit())
         self.storage.clear()
         if self.guard is not None:
-            self.stop_reason = self.guard.check(self.learning_rate, loss_dict["surrogate"], self._terrain_level)
+            # 開左右對稱時只看原本的樣本：鏡像那一半用原本樣本的舊機率，左右有差時會偏正（LOAD_TEST 第九批 5）
+            surrogate = loss_dict.get("surrogate_orig", loss_dict["surrogate"])
+            self.stop_reason = self.guard.check(self.learning_rate, surrogate, self._terrain_level)
         return loss_dict
 
     def _update_policy(self) -> dict[str, float]:  # noqa: C901
@@ -199,6 +201,7 @@ class LoadPPO(PPO):
         mean_bound_loss = 0.0
         mean_kl = 0.0
         mean_mirror_gap = 0.0
+        mean_surrogate_orig = 0.0  # 只記錄：surrogate 裡「原本的樣本」那一半
 
         generator = self.storage.recurrent_mini_batch_generator(self.num_mini_batches, self.num_learning_epochs)
 
@@ -246,7 +249,9 @@ class LoadPPO(PPO):
             surrogate_clipped = -torch.squeeze(batch.advantages) * torch.clamp(
                 ratio, 1.0 - self.clip_param, 1.0 + self.clip_param
             )
-            surrogate_loss = torch.max(surrogate, surrogate_clipped).mean()
+            surrogate_all = torch.max(surrogate, surrogate_clipped)
+            surrogate_loss = surrogate_all.mean()
+            mean_surrogate_orig += surrogate_all[:, :num_envs].mean().item()
 
             # value loss
             if self.use_clipped_value_loss:
@@ -286,6 +291,8 @@ class LoadPPO(PPO):
         }
         if self.mirror is not None:
             loss_dict["mirror_gap"] = mean_mirror_gap / num_updates  # 左右動作差多少（0 = 完全對稱）
+            loss_dict["surrogate_orig"] = mean_surrogate_orig / num_updates
+            loss_dict["surrogate_mirror"] = 2.0 * loss_dict["surrogate"] - loss_dict["surrogate_orig"]
         if self.action_bound is not None:
             loss_dict["action_bound"] = mean_bound_loss / num_updates
             # 取樣動作超出裁切範圍的比例（正常應接近 0）

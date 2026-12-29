@@ -131,6 +131,13 @@ for _stage in ("S1", "S2", "S3"):
 for _name, _env_cfg, _runner in (
     ("S2probe", "SagittariusLoadS2FixEnvCfg", "SagittariusLoadProbePPORunnerCfg"),
     ("S1fix", "SagittariusLoadS1FixEnvCfg", "SagittariusLoadS1FixPPORunnerCfg"),
+    ("S1r83", "SagittariusLoadS1R83EnvCfg", "SagittariusLoadS1FixPPORunnerCfg"),  # 規格 8-3 的獎勵
+    # B1 / B2 用同一個 agent 設定（估測器學習率上限 1e-4），唯一差別是負載獎勵
+    ("B1", "SagittariusLoadB1EnvCfg", "SagittariusLoadS1FixPPORunnerCfg"),
+    ("B2", "SagittariusLoadB2EnvCfg", "SagittariusLoadS1FixPPORunnerCfg"),
+    # v2 = 再加「持續後仰」扣分（兩組都有，LOAD_TEST 第十六批）
+    ("B1v2", "SagittariusLoadB1V2EnvCfg", "SagittariusLoadS1FixPPORunnerCfg"),
+    ("B2v2", "SagittariusLoadB2V2EnvCfg", "SagittariusLoadS1FixPPORunnerCfg"),
     ("S2fix", "SagittariusLoadS2FixEnvCfg", "SagittariusLoadS2FixPPORunnerCfg"),
     ("S3fix", "SagittariusLoadS3FixEnvCfg", "SagittariusLoadS2FixPPORunnerCfg"),
 ):

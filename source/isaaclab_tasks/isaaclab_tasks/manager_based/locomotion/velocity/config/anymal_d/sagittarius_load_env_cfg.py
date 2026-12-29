@@ -218,6 +218,74 @@ class SagittariusLoadS3FixEnvCfg(SagittariusLoadS3EnvCfg):
         _apply_fix(self)
 
 
+@configclass
+class SagittariusLoadS1R83EnvCfg(SagittariusLoadS1FixEnvCfg):
+    """規格 8-3：S1fix 的獎勵改成「爬樓梯比站著划算」，其他照 8-2。"""
+
+    def __post_init__(self):
+        super().__post_init__()
+        r = self.rewards
+        feet = SceneEntityCfg("robot", body_names=FEET)
+        # 1. 傾斜拆兩項：roll 照舊，pitch 相對地形坡度
+        r.flat_orientation_l2 = None
+        r.roll_l2 = RewTerm(func=lmdp.roll_l2, weight=-1.0)
+        r.pitch_rel_terrain_l2 = RewTerm(func=lmdp.pitch_rel_terrain_l2, weight=-1.0)
+        # 2. 抬腳高度
+        r.foot_clearance = RewTerm(func=lmdp.foot_clearance_exp, weight=0.5, params={"asset_cfg": feet})
+        # 3、4. 騰空時間門檻、拖腳
+        r.feet_air_time.params["threshold"] = 0.25
+        r.feet_slide.weight = -0.25
+        # 5. 細核只用在非樓梯地形
+        r.track_lin_vel_xy_exp.func = lmdp.track_lin_vel_xy_terrain
+        r.track_ang_vel_z_exp.func = lmdp.track_ang_vel_z_terrain
+
+
+@configclass
+class SagittariusLoadB1EnvCfg(SagittariusLoadS1R83EnvCfg):
+    """對照組：8-3 + 修好的負載摩擦 + 前傾懲罰，沒有負載獎勵（權重依據：LOAD_TEST 第十三批）。"""
+
+    def __post_init__(self):
+        super().__post_init__()
+        # 引擎取兩者平均：籃子 0、負載 2μ → 實際摩擦 = μ
+        self.events.basket_material.params.update(
+            static_friction_range=(0.0, 0.0), dynamic_friction_range=(0.0, 0.0))
+        self.commands.load.friction_scale = 2.0
+        self.rewards.forward_lean_l2 = RewTerm(func=lmdp.forward_lean_l2, weight=-3.0, params={"max_deg": 25.0})
+
+
+@configclass
+class SagittariusLoadB2EnvCfg(SagittariusLoadB1EnvCfg):
+    """B1 + 負載獎勵（唯一差別）。撞護欄只記錄不扣分。"""
+
+    def __post_init__(self):
+        super().__post_init__()
+        # 平地 −10、樓梯 −2.5
+        self.rewards.load_rel_vel_l2 = RewTerm(
+            func=lmdp.load_rel_vel_terrain, weight=-10.0, params={"stairs_scale": 0.25})
+        # 平地 −0.01、樓梯 −0.005
+        self.rewards.base_acc_xy_l2 = RewTerm(
+            func=lmdp.base_acc_xy_terrain, weight=-0.01, params={"stairs_scale": 0.5})
+
+
+def _add_steady_lean(cfg):
+    """第十六批：負載獎勵讓「多仰一點」有賺，原本的 pitch 扣分擋不住 → 加罰持續的偏斜（B1v2、B2v2 共用）。"""
+    cfg.rewards.steady_lean_l2 = RewTerm(func=lmdp.steady_lean_l2, weight=-15.0, params={"tau": 1.0})
+
+
+@configclass
+class SagittariusLoadB1V2EnvCfg(SagittariusLoadB1EnvCfg):
+    def __post_init__(self):
+        super().__post_init__()
+        _add_steady_lean(self)
+
+
+@configclass
+class SagittariusLoadB2V2EnvCfg(SagittariusLoadB2EnvCfg):
+    def __post_init__(self):
+        super().__post_init__()
+        _add_steady_lean(self)
+
+
 def _to_play(cfg):
     cfg.scene.num_envs = 50
     cfg.scene.terrain.max_init_terrain_level = None
@@ -269,6 +337,41 @@ class SagittariusLoadS2FixEnvCfg_PLAY(SagittariusLoadS2FixEnvCfg):
 
 @configclass
 class SagittariusLoadS3FixEnvCfg_PLAY(SagittariusLoadS3FixEnvCfg):
+    def __post_init__(self):
+        super().__post_init__()
+        _to_play(self)
+
+
+@configclass
+class SagittariusLoadS1R83EnvCfg_PLAY(SagittariusLoadS1R83EnvCfg):
+    def __post_init__(self):
+        super().__post_init__()
+        _to_play(self)
+
+
+@configclass
+class SagittariusLoadB1EnvCfg_PLAY(SagittariusLoadB1EnvCfg):
+    def __post_init__(self):
+        super().__post_init__()
+        _to_play(self)
+
+
+@configclass
+class SagittariusLoadB2EnvCfg_PLAY(SagittariusLoadB2EnvCfg):
+    def __post_init__(self):
+        super().__post_init__()
+        _to_play(self)
+
+
+@configclass
+class SagittariusLoadB1V2EnvCfg_PLAY(SagittariusLoadB1V2EnvCfg):
+    def __post_init__(self):
+        super().__post_init__()
+        _to_play(self)
+
+
+@configclass
+class SagittariusLoadB2V2EnvCfg_PLAY(SagittariusLoadB2V2EnvCfg):
     def __post_init__(self):
         super().__post_init__()
         _to_play(self)

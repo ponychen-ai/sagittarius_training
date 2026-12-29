@@ -169,6 +169,9 @@ class OnPolicyRunner:
 
     def save(self, path: str, infos: dict | None = None) -> None:
         """Save the models and training state to a given path and upload them if external logging is used."""
+        infos_fn = getattr(self, "infos_fn", None)  # train.py 會設：存課程等級
+        if infos is None and infos_fn is not None:
+            infos = infos_fn()
         saved_dict = self.alg.save()
         saved_dict["iter"] = self.current_learning_iteration
         saved_dict["infos"] = infos
