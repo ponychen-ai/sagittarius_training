@@ -6,6 +6,7 @@
 每個環境固定一種走法：0、1 = 訓練的混合命令；2 = 純前進；3 = 純後退；4 = 純側移；5 = 原地轉。速度大小每 5–10 秒重抽。
 --student <net.pt>：邊走邊學用。走路時 actor 吃學生（隱向量版 CNN + GRU）猜的 z_Ter；actor 本身、兩個動力學分支都不動。
   標準答案仍由存下來的正確高度通過 teacher 地形 MLP 得到，所以存檔格式不變。
+--student_actor <actor.pt>：連 actor 也換成學生的（配合 --student）；動力學分支仍是 teacher 的。
 --cam_noise：相機干擾。每個環境固定的安裝誤差（位置 ±1 cm、三軸角度 ±2°）、延遲 0 或 1 張影像（每個 episode 重抽）、
   台階邊緣破洞與隨機方塊破洞（值 = 0）。存下來的影像 = 學生看到的影像。
 相機 = 下半身 D435i（base_link 前 0.35045 m、高 0.064766 m、下傾 45°、87°×58°、64×36、25 Hz），只看得到地形。
@@ -25,6 +26,7 @@ parser.add_argument("--steps", type=int, default=1000)
 parser.add_argument("--seed", type=int, default=11)
 parser.add_argument("--out", required=True)
 parser.add_argument("--student")
+parser.add_argument("--student_actor")
 parser.add_argument("--cam_noise", action="store_true")
 AppLauncher.add_app_launcher_args(parser)
 args = parser.parse_args()
@@ -110,6 +112,8 @@ if args.student:
     stu.load_state_dict(p)
     mem = torch.zeros(1, N, stu.gru.hidden_size, device="cuda:0")
     actor.terrain_encoder.register_forward_hook(lambda m, i, o: zhat)   # 只換掉送進 actor 的 z_Ter
+if args.student_actor:
+    actor.mlp.load_state_dict(torch.load(args.student_actor, map_location="cuda:0"))
 if args.cam_noise:
     u = lambda k, a: (torch.rand(N, k, device="cuda:0") * 2 - 1) * a
     cam._offset_pos[:] += u(3, 0.01)

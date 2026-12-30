@@ -3,10 +3,14 @@
 用法：python train_height_gru.py --train a.npz b.npz --val c.npz --out <資料夾> --lens 24 50 100 150
 每種長度看到的總步數相同（batch × 長度固定）；每段序列從零記憶開始。
 --target zter：改成直接輸出 teacher 的地形隱向量 z_Ter（32 維），標準答案 = 正確高度通過 teacher 凍結的地形 MLP（--teacher <model.pt>）；其他設定不變。
+--target action：連 actor 一起訓練。loss 只有「學生動作 vs teacher（正確高度）動作」；兩個動力學分支凍結。
+  --actor copy = 複製 teacher 的 actor 再微調；new = 全新 actor（隨機初始化）；fix = teacher 的 actor 不動，只訓練 CNN + GRU（對照）。
+  --actor_init <actor.pt>：接著上一輪的 actor 訓練。actor 另存成 actor_*.pt（鍵值和 teacher 的 mlp.* 相同）。
 --init <net.pt>：從現有權重接著訓練（邊走邊學的每一輪），正規化統計量不變；--name 指定存檔名。
 驗證：記憶從 episode 開頭一路帶下去（和實機一樣連續跑），只算每個 episode 第 1 秒之後。深度加雜訊（1% 高斯 + 2% 掉點）。
 """
 import argparse
+import copy
 import json
 import os
 import time
@@ -59,10 +63,63 @@ class Terrain(nn.Module):
         return x
 
 
+class Teach(Terrain):
+    """teacher 的其他部分：dyn = 兩個凍結的動力學分支（本體感測 → z_Dyn 6 + θ̂ 10）；act = 正確高度 → teacher 的動作"""
+    def __init__(self, ckpt):
+        super().__init__(ckpt)
+        p = torch.load(ckpt, map_location=DEV, weights_only=False)["actor_state_dict"]
+        self.on, self.rn = [(p[f"{k}_normalizer._mean"], p[f"{k}_normalizer._std"] + 1e-2) for k in ("obs", "rnn")]
+        self.g, self.hd = [], []
+        for k, o in (("rnn_dyn", "dyn_head"), ("rnn_exp", "exp_head")):
+            g = nn.GRU(45, 64).to(DEV)
+            g.load_state_dict({n: p[f"{k}.rnn.{n}"] for n in g.state_dict()})
+            self.g.append(g), self.hd.append(mlp(p, o))
+        self.actor = mlp(p, "mlp")
+        self.requires_grad_(False)
+
+    @torch.no_grad()
+    def dyn(self, o, done):                                     # o (T,N,45)；記憶在 done 之後歸零，和收資料時相同
+        h, out = [torch.zeros(1, o.shape[1], 64, device=DEV) for _ in self.g], []
+        for t in range(len(o)):
+            x, y = (torch.from_numpy(o[t].astype(np.float32)).to(DEV) - self.rn[0]) / self.rn[1], []
+            for i, g in enumerate(self.g):
+                a, h[i] = g(x[None], h[i])
+                y.append(self.hd[i](a[0]))
+                h[i] = h[i] * torch.from_numpy(~done[t]).to(DEV)[None, :, None]
+            out.append(torch.cat(y, -1).cpu())
+        return torch.stack(out).numpy()
+
+    def act(self, o, dyn, z, actor=None):
+        return (actor or self.actor)(torch.cat([(o - self.on[0]) / self.on[1], dyn, z], -1))
+
+
+def mlp(p, name):
+    """把 teacher 權重裡的一個 MLP（Linear + ELU）做成 nn.Sequential，鍵值相同"""
+    q = {k[len(name) + 1:]: v for k, v in p.items() if k.startswith(name + ".")}
+    ids, m = sorted({int(k.split(".")[0]) for k in q}), []
+    for i in ids:
+        m += [nn.Linear(q[f"{i}.weight"].shape[1], q[f"{i}.weight"].shape[0]), nn.ELU()]
+    m = nn.Sequential(*m[:-1]).to(DEV)
+    m.load_state_dict(q)
+    return m
+
+
+def make_actor(tea, how, init, seed):
+    torch.manual_seed(seed + 500)
+    m = copy.deepcopy(tea.actor).requires_grad_(how != "fix")
+    if init:
+        m.load_state_dict(torch.load(init, map_location=DEV))
+    elif how == "new":
+        [x.reset_parameters() for x in m if isinstance(x, nn.Linear)]
+    return m
+
+
 class Data:
     """全部留在主記憶體；一段序列不跨 episode（done 之後換新的一段）"""
-    def __init__(self, files):
+    def __init__(self, files, tea=None):
         self.f = [dict(np.load(f)) for f in files]
+        for d in self.f if tea else []:
+            d["dyn"] = tea.dyn(d["obs"], d["done"])
 
     def starts(self, L):                                        # 所有「長度 L 內沒有重置」的（檔案, 偶數起點, 環境）
         out = []
@@ -80,10 +137,14 @@ class Data:
             t, n = S[m, 1], S[m, 2]
             r = t[None] + np.arange(L)[:, None]
             o[:, m], h[:, m], x[:, m] = d["obs"][r, n], d["height"][r, n], d["depth"][t[None] // 2 + np.arange(L // 2)[:, None], n]
-        return [torch.from_numpy(a).to(DEV, non_blocking=True) for a in (o, h, x)]
+        e = [np.empty((L, len(S), 16), np.float32)] if "dyn" in self.f[0] else []
+        for i, d in enumerate(self.f if e else []):
+            m = np.flatnonzero(S[:, 0] == i)
+            e[0][:, m] = d["dyn"][S[m, 1][None] + np.arange(L)[:, None], S[m, 2]]
+        return [torch.from_numpy(a).to(DEV, non_blocking=True) for a in (o, h, x, *e)]
 
 
-def train(data, L, steps, frames, seed, ter=None, init=None, lr=1e-3):
+def train(data, L, steps, frames, seed, ter=None, init=None, lr=1e-3, actor=None):
     torch.manual_seed(seed)
     rng, net, S = np.random.default_rng(seed), Net(out=ter.dim if ter else 187).to(DEV), data.starts(L)
     A = np.concatenate([d["obs"][::20].reshape(-1, 45) for d in data.f]).astype(np.float32)
@@ -92,17 +153,24 @@ def train(data, L, steps, frames, seed, ter=None, init=None, lr=1e-3):
         net.load_state_dict(torch.load(init, map_location=DEV))
     if ter:                                                     # z_Ter 的整體大小（所有維度共用一個數字，保留 teacher 各維的輕重）
         zs = ter(torch.from_numpy(np.concatenate([d["height"][::20].reshape(-1, 187) for d in data.f[:3]]).astype(np.float32)).to(DEV)).var(0).mean()
-    opt = torch.optim.AdamW(net.parameters(), lr / 2, weight_decay=1e-4)
+    ps = [*net.parameters(), *(q for q in (actor.parameters() if actor else []) if q.requires_grad)]
+    if actor:                                                   # 動作的整體大小（12 個關節共用一個數字）
+        o, h, _, e = data.batch(S[rng.integers(len(S), size=200)], L)
+        zs = ter.act(o, e, ter(h)).flatten(0, 1).var(0).mean()
+    opt = torch.optim.AdamW(ps, lr / 2, weight_decay=1e-4)
     sch = torch.optim.lr_scheduler.OneCycleLR(opt, lr, steps, pct_start=0.05)
     t, run = time.time(), 0.0
     for i in range(steps):
-        o, h, x = data.batch(S[rng.integers(len(S), size=frames // L)], L)
+        o, h, x, *e = data.batch(S[rng.integers(len(S), size=frames // L)], L)
         with torch.autocast("cuda", dtype=torch.bfloat16):
             y, _ = net(net.feat(x).repeat_interleave(2, 0), o)
-        loss = nn.functional.mse_loss(y.float(), ter(h)) / zs if ter else nn.functional.smooth_l1_loss(y.float(), h, beta=0.05)
+        if actor:
+            loss = nn.functional.mse_loss(ter.act(o, e[0], y.float(), actor), ter.act(o, e[0], ter(h))) / zs
+        else:
+            loss = nn.functional.mse_loss(y.float(), ter(h)) / zs if ter else nn.functional.smooth_l1_loss(y.float(), h, beta=0.05)
         opt.zero_grad()
         loss.backward()
-        nn.utils.clip_grad_norm_(net.parameters(), 1.0)
+        nn.utils.clip_grad_norm_(ps, 1.0)
         opt.step(), sch.step()
         run = loss.item() if i == 0 else 0.98 * run + 0.02 * loss.item()
         if (i + 1) % 500 == 0:
@@ -158,6 +226,27 @@ def eval_z(net, data, ter):
     return float((e / n).sum() / (b / n - (a / n) ** 2).sum())
 
 
+@torch.no_grad()
+def eval_a(net, actor, data, tea):
+    """動作誤差：(誤差比例 0 = 和 teacher 相同、1 = 只會猜平均；關節目標角的均方根誤差，度)"""
+    torch.manual_seed(0)
+    e = n = a = b = 0
+    for d in data.f:
+        T, N = d["done"].shape
+        h, age = torch.zeros(1, N, net.gru.hidden_size, device=DEV), torch.zeros(N, device=DEV)
+        for t in range(T):
+            if t % 2 == 0:
+                f = net.feat(torch.from_numpy(d["depth"][t // 2]).to(DEV)[None])
+            o, x = torch.from_numpy(d["obs"][t].astype(np.float32)).to(DEV), torch.from_numpy(d["dyn"][t]).to(DEV)
+            y, h = net(f, o[None], h)
+            g = tea.act(o, x, tea(torch.from_numpy(d["height"][t].astype(np.float32)).to(DEV))).double()
+            y, ok = tea.act(o, x, y[0], actor), (age >= 50).double()[:, None]
+            e, n, a, b = e + ((y - g) ** 2 * ok).sum(0), n + ok.sum(), a + (g * ok).sum(0), b + (g ** 2 * ok).sum(0)
+            z = torch.from_numpy(d["done"][t]).to(DEV)
+            h, age = h * (~z)[None, :, None], (age + 1) * (~z)
+    return round(float((e / n).sum() / (b / n - (a / n) ** 2).sum()), 4), round(float((e / n).mean().sqrt()) * 0.5 * 57.2958, 3)
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--train", nargs="+", required=True)
@@ -167,18 +256,27 @@ if __name__ == "__main__":
     ap.add_argument("--steps", type=int, default=6000)
     ap.add_argument("--frames", type=int, default=9600)
     ap.add_argument("--seeds", type=int, nargs="+", default=[0])
-    ap.add_argument("--target", choices=["height", "zter"], default="height")
+    ap.add_argument("--target", choices=["height", "zter", "action"], default="height")
     ap.add_argument("--teacher")
     ap.add_argument("--init")
+    ap.add_argument("--actor", choices=["copy", "new", "fix"], default="copy")
+    ap.add_argument("--actor_init")
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--name")
     a = ap.parse_args()
-    ter = Terrain(a.teacher) if a.target == "zter" else None
+    act = a.target == "action"
+    ter = Teach(a.teacher) if act else Terrain(a.teacher) if a.target == "zter" else None
     os.makedirs(a.out, exist_ok=True)
-    tr, va = Data(a.train), Data(a.val)
+    tr, va = Data(a.train, ter if act else None), Data(a.val, ter if act else None)
     for s in a.seeds:
         for L in a.lens:
-            net = train(tr, L, a.steps, a.frames, s, ter, a.init, a.lr)
+            actor = make_actor(ter, a.actor, a.actor_init, s) if act else None
+            net = train(tr, L, a.steps, a.frames, s, ter, a.init, a.lr, actor)
+            if act:
+                k = a.name or f"net_L{L}_s{s}.pt"
+                torch.save(net.state_dict(), os.path.join(a.out, k)), torch.save(actor.state_dict(), os.path.join(a.out, k.replace("net", "actor", 1)))
+                print("RESULT", json.dumps(dict(L=L, seed=s, act_err=eval_a(net, actor, va, ter))), flush=True)
+                continue
             if ter:
                 torch.save(net.state_dict(), os.path.join(a.out, a.name or f"net_L{L}_s{s}.pt"))
                 print("RESULT", json.dumps(dict(L=L, seed=s, z_err=round(eval_z(net, va, ter), 4))), flush=True)
